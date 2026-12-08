@@ -1,0 +1,133 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { getSessionUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { assertPupilAccess } from "@/lib/permissions";
+import { canImportPlan, canManagePupils } from "@/lib/rbac";
+import { homeForRole } from "@/lib/nav";
+import { displayName } from "@/lib/pupils";
+import { AccessDenied } from "@/components/ui/AccessDenied";
+import { PupilIdentityCard } from "@/components/pupils/PupilIdentity";
+import { PupilAccessPanel } from "@/components/pupils/PupilAccessPanel";
+import { Badge, Card, Stat } from "@/components/ui/primitives";
+import { PupilActions } from "./ui";
+/* Callers: /app/pupils/[id]. APIs: access panel → /api/pupils/:id/access. User: TA/Teacher visibility + per-pupil parents. */
+
+export default async function PupilPage({ params }: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) redirect("/login");
+  const { id } = await params;
+
+  if (user.role === "SYSTEM_ADMIN") {
+    return (
+      <AccessDenied
+        homeHref={homeForRole(user.role)}
+        message="System administrators cannot open pupil PHI records."
+      />
+    );
+  }
+
+  try {
+    await assertPupilAccess(user, id);
+  } catch (e) {
+    const code = (e as Error & { code?: string }).code || (e as Error).message;
+    return (
+      <AccessDenied
+        homeHref={homeForRole(user.role)}
+        message={`You cannot open this pupil (${code}).`}
+      />
+    );
+  }
+
+  const pupil = await prisma.pupil.findUnique({ where: { id } });
+  if (!pupil) {
+    return (
+      <div className="rise-in mx-auto max-w-3xl">
+        <Card className="p-6 text-sm">Pupil not found.</Card>
+      </div>
+    );
+  }
+
+  const plan = await prisma.ehcpVersion.findFirst({
+    where: { pupilId: id },
+    orderBy: { versionNumber: "desc" },
+  });
+  const provisions = await prisma.provisionItem.findMany({
+    where: { pupilId: id, ...(plan ? { planVersionId: plan.id } : {}) },
+  });
+  const gaps = await prisma.expectedSession.count({
+    where: { pupilId: id, status: "NO_RECORD", endsAt: { lt: new Date() } },
+  });
+  const ta = await prisma.user.findFirst({ where: { role: "TA", organisationId: pupil.tenantId } });
+  const showActions = canImportPlan(user.role) || user.role === "SENCO";
+  const manageAccess = canManagePupils(user.role);
+
+  return (
+    <div className="rise-in mx-auto max-w-4xl space-y-6">
+      <div>
+        <Link
+          href={user.role === "PARENT" || user.role === "PUPIL" ? "/app/parent" : "/app"}
+          className="text-sm font-medium text-[var(--accent)]"
+        >
+          ← Back
+        </Link>
+        <h1 className="mt-2 font-display text-3xl font-semibold tracking-tight">{displayName(pupil)}</h1>
+        <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-[var(--ink-muted)]">
+          <span>{pupil.yearGroup || "Year unset"}</span>
+          {pupil.tutorGroup && <span>· Class {pupil.tutorGroup}</span>}
+          <span>·</span>
+          <span>Plan {plan ? `v${plan.versionNumber}` : "none"}</span>
+          {plan && <Badge tone="info">{plan.status}</Badge>}
+        </p>
+      </div>
+
+      <PupilIdentityCard pupil={pupil} />
+
+      <PupilAccessPanel pupilId={id} canManage={manageAccess} />
+
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Stat label="No-record gaps" value={gaps} tone={gaps ? "danger" : "ok"} />
+        <Stat label="Provisions" value={provisions.length} />
+        <Stat label="Layer model" value="2" hint="Plan read-only · school record separate" />
+      </div>
+
+      <Card className="border-dashed border-amber-300/70 bg-amber-50/50 p-4 text-sm">
+        <p className="text-xs font-semibold uppercase tracking-wide text-amber-900">School record — not part of the EHCP</p>
+        <p className="mt-1 text-amber-950/80">
+          Delivery, schedule, and notes live here. Official plan wording is never overwritten by school users.
+        </p>
+      </Card>
+
+      <section>
+        <h2 className="mb-3 font-display text-lg font-semibold">Provision</h2>
+        <ul className="space-y-3">
+          {provisions.map((p) => (
+            <li key={p.id}>
+              <Card className="p-4 text-sm">
+                <p className="font-semibold">
+                  {p.itemRef} <span className="font-normal text-[var(--ink-muted)]">{p.wordingAsIssued}</span>
+                </p>
+                <p className="mt-1 text-[var(--ink-muted)]">{p.frequencyText}</p>
+              </Card>
+            </li>
+          ))}
+          {!provisions.length && (
+            <Card className="p-4 text-sm text-[var(--ink-muted)]">
+              No provision items yet — import and activate an EHCP for this pupil (next flow).
+            </Card>
+          )}
+        </ul>
+      </section>
+
+      {showActions && (
+        <PupilActions
+          pupilId={id}
+          planId={plan?.id}
+          provisions={provisions.map((p) => ({ id: p.id, itemRef: p.itemRef }))}
+          role={user.role}
+          taUserId={ta?.id}
+        />
+      )}
+    </div>
+  );
+}

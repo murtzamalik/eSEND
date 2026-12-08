@@ -1,0 +1,592 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum OrgType {
+  SCHOOL
+  LA
+  HEALTH
+  SOCIAL_CARE
+  SUPPLIER
+}
+
+enum Role {
+  SYSTEM_ADMIN
+  LA_USER
+  LA_ADMIN
+  SOCIAL_WORKER
+  SENCO
+  TEACHER
+  TA
+  OTHER_PROVIDER
+  SCHOOL_ADMIN
+  HEADTEACHER
+  PARENT
+  PUPIL
+  HEALTH_PROFESSIONAL
+  EXTERNAL_PROFESSIONAL
+  INDEPENDENT_REVIEWER
+  DPO
+}
+
+enum PlanStatus {
+  DRAFT
+  AWAITING_ACTIVATION
+  CURRENT
+  SUPERSEDED
+  WITHDRAWN
+  CEASED
+  AMENDED
+}
+
+enum DeliveryStatus {
+  DELIVERED
+  PARTIAL
+  MISSED
+  CANCELLED
+  ALTERED
+  NO_RECORD
+}
+
+enum ApprovalStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  RETURNED
+  REJECTED
+  WITHDRAWN
+  AUTO_PUBLISHED
+}
+
+enum Audience {
+  STAFF
+  SENCO_ONLY
+  PARENT
+  LA
+  HEALTH
+  SOCIAL_CARE
+  CUSTOM
+}
+
+enum PupilStatus {
+  ACTIVE
+  LEFT
+}
+
+model Organisation {
+  id        String       @id @default(cuid())
+  name      String
+  type      OrgType
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+  users     User[]
+  pupils    Pupil[]      @relation("HomeSchool")
+  settings  OrgSetting[]
+}
+
+model OrgSetting {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  key            String
+  value          String
+  updatedAt      DateTime     @updatedAt
+  updatedById    String?
+
+  @@unique([organisationId, key])
+}
+
+model User {
+  id             String        @id @default(cuid())
+  email          String        @unique
+  name           String
+  passwordHash   String
+  role           Role
+  organisationId String?
+  organisation   Organisation? @relation(fields: [organisationId], references: [id])
+  mfaEnabled     Boolean       @default(false)
+  mfaSecret      String?
+  accessRevokedAt DateTime?
+  accessExpiresAt DateTime?
+  identityPool   String        @default("professional")
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  sessions       Session[]
+  pupilAssignments PupilAssignment[]
+  parentLinks    ParentPupilLink[] @relation("ParentUser")
+  deliveryRecords DeliveryRecord[]
+  observations   Observation[]
+  comments       Comment[]
+  reports        Report[]
+  auditEvents    AuditEvent[]  @relation("AuditActor")
+}
+
+model Session {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  createdAt  DateTime  @default(now())
+  lastSeenAt DateTime  @default(now())
+}
+
+model Pupil {
+  id               String            @id @default(cuid())
+  tenantId         String
+  homeSchool       Organisation      @relation("HomeSchool", fields: [tenantId], references: [id])
+  legalName        String
+  preferredName    String?
+  dateOfBirth      DateTime
+  upn              String?
+  admissionNumber  String?
+  sex              String?
+  yearGroup        String?
+  tutorGroup       String?
+  homeLanguage     String?
+  senStatus        String?           // NONE | SEN_SUPPORT | EHCP
+  startDate        DateTime?
+  status           PupilStatus       @default(ACTIVE)
+  leftAt           DateTime?
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  assignments      PupilAssignment[]
+  parentLinks      ParentPupilLink[]
+  dualLinks        DualRegistration[]
+  plans            EhcpVersion[]
+  provisions       ProvisionItem[]
+  outcomes         Outcome[]
+  expectedSessions ExpectedSession[]
+  deliveryRecords  DeliveryRecord[]
+  observations     Observation[]
+  accessBlocks     AccessBlock[]
+  reviewPacks      ReviewPack[]
+  concerns         Concern[]
+  aboutMe          AboutMeProfile?
+
+  @@unique([tenantId, upn])
+  @@index([tenantId, status])
+  @@index([tenantId, legalName])
+}
+
+model DualRegistration {
+  id            String   @id @default(cuid())
+  pupilId       String
+  pupil         Pupil    @relation(fields: [pupilId], references: [id])
+  otherTenantId String
+  label         String?
+  createdAt     DateTime @default(now())
+}
+
+model PupilAssignment {
+  id        String   @id @default(cuid())
+  pupilId   String
+  pupil     Pupil    @relation(fields: [pupilId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+
+  @@unique([pupilId, userId])
+}
+
+model ParentPupilLink {
+  id                        String  @id @default(cuid())
+  pupilId                   String
+  pupil                     Pupil   @relation(fields: [pupilId], references: [id])
+  parentUserId              String
+  parentUser                User    @relation("ParentUser", fields: [parentUserId], references: [id])
+  hasParentalResponsibility Boolean @default(true)
+  label                     String?
+  rightsHolder              Boolean @default(false)
+}
+
+model AccessBlock {
+  id             String   @id @default(cuid())
+  pupilId        String
+  pupil          Pupil    @relation(fields: [pupilId], references: [id])
+  blockedUserId  String
+  reasonInternal String
+  createdAt      DateTime @default(now())
+  createdById    String
+}
+
+model EhcpVersion {
+  id                  String          @id @default(cuid())
+  pupilId             String
+  pupil               Pupil           @relation(fields: [pupilId], references: [id])
+  tenantId            String
+  versionNumber       Int
+  status              PlanStatus      @default(AWAITING_ACTIVATION)
+  ehcpReference       String?
+  localAuthority      String?
+  planStartDate       DateTime?
+  issueDate           DateTime?
+  effectiveDate       DateTime?
+  reasonForChange     String?
+  originalFileKey     String?
+  checksumSha256      String?
+  importedById        String?
+  importedAt          DateTime?
+  amendedById         String?
+  amendedAt           DateTime?
+  previousVersionId   String?
+  extractedJson       Json?
+  differsFromOriginal Boolean         @default(false)
+  createdAt           DateTime        @default(now())
+  provisions          ProvisionItem[]
+  outcomes            Outcome[]
+  amendments          PlanAmendment[]
+
+  @@unique([pupilId, versionNumber])
+}
+
+model PlanAmendment {
+  id               String      @id @default(cuid())
+  planVersionId    String
+  planVersion      EhcpVersion @relation(fields: [planVersionId], references: [id])
+  fieldRef         String
+  previousValue    String?
+  newValue         String?
+  reason           String
+  effectiveDate    DateTime
+  stampedAt        DateTime    @default(now())
+  stampedById      String
+  stampedByRole    Role
+  organisationName String?
+  authorityRef     String?
+}
+
+model ProvisionItem {
+  id                 String            @id @default(cuid())
+  pupilId            String
+  pupil              Pupil             @relation(fields: [pupilId], references: [id])
+  planVersionId      String
+  planVersion        EhcpVersion       @relation(fields: [planVersionId], references: [id])
+  tenantId           String
+  section            String
+  itemRef            String
+  wordingAsIssued    String
+  frequencyText      String?
+  providedByText     String?
+  isSchoolOnly       Boolean           @default(false)
+  assigneeUserId     String?
+  oversightUserId    String?
+  scheduleJson       Json?
+  scheduleEffective  DateTime?
+  recordingFrequency String?
+  createdAt          DateTime          @default(now())
+  expectedSessions   ExpectedSession[]
+  deliveryRecords    DeliveryRecord[]
+}
+
+model Outcome {
+  id               String          @id @default(cuid())
+  pupilId          String
+  pupil            Pupil           @relation(fields: [pupilId], references: [id])
+  planVersionId    String
+  planVersion      EhcpVersion     @relation(fields: [planVersionId], references: [id])
+  tenantId         String
+  itemRef          String
+  wording          String
+  baseline         String?
+  target           String?
+  measureMethod    String?
+  evidenceRequired String?
+  reviewDate       DateTime?
+  ratings          OutcomeRating[]
+}
+
+model OutcomeRating {
+  id           String         @id @default(cuid())
+  outcomeId    String
+  outcome      Outcome        @relation(fields: [outcomeId], references: [id])
+  rating       String
+  evidenceRef  String
+  proposedById String
+  status       ApprovalStatus @default(SUBMITTED)
+  approvedById String?
+  createdAt    DateTime       @default(now())
+}
+
+model CalendarException {
+  id          String   @id @default(cuid())
+  tenantId    String
+  date        DateTime
+  type        String
+  label       String?
+  createdById String
+  createdAt   DateTime @default(now())
+
+  @@unique([tenantId, date, type])
+}
+
+model ExpectedSession {
+  id              String          @id @default(cuid())
+  pupilId         String
+  pupil           Pupil           @relation(fields: [pupilId], references: [id])
+  provisionItemId String
+  provisionItem   ProvisionItem   @relation(fields: [provisionItemId], references: [id])
+  tenantId        String
+  startsAt        DateTime
+  endsAt          DateTime
+  status          DeliveryStatus  @default(NO_RECORD)
+  exceptionLabel  String?
+  planVersionId   String
+  createdAt       DateTime        @default(now())
+  deliveryRecord  DeliveryRecord?
+
+  @@index([provisionItemId, startsAt])
+  @@index([pupilId, startsAt])
+}
+
+model DeliveryRecord {
+  id                String          @id @default(cuid())
+  pupilId           String
+  pupil             Pupil           @relation(fields: [pupilId], references: [id])
+  provisionItemId   String
+  provisionItem     ProvisionItem   @relation(fields: [provisionItemId], references: [id])
+  expectedSessionId String?         @unique
+  expectedSession   ExpectedSession? @relation(fields: [expectedSessionId], references: [id])
+  tenantId          String
+  planVersionId     String
+  authorId          String
+  author            User            @relation(fields: [authorId], references: [id])
+  authorRole        Role
+  status            DeliveryStatus
+  reason            String?
+  note              String?
+  occurredAt        DateTime
+  durationMinutes   Int?
+  approvalStatus    ApprovalStatus  @default(SUBMITTED)
+  audience          Audience        @default(STAFF)
+  version           Int             @default(1)
+  lateEntry         Boolean         @default(false)
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+  history           RecordHistory[]
+}
+
+model Observation {
+  id                    String          @id @default(cuid())
+  pupilId               String
+  pupil                 Pupil           @relation(fields: [pupilId], references: [id])
+  tenantId              String
+  planVersionId         String?
+  authorId              String
+  author                User            @relation(fields: [authorId], references: [id])
+  authorRole            Role
+  body                  String
+  approvalStatus        ApprovalStatus  @default(SUBMITTED)
+  audience              Audience        @default(SENCO_ONLY)
+  sensitiveReviewNeeded Boolean         @default(false)
+  sensitiveReviewPassed Boolean         @default(false)
+  version               Int             @default(1)
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  history               RecordHistory[]
+}
+
+model RecordHistory {
+  id               String          @id @default(cuid())
+  deliveryRecordId String?
+  deliveryRecord   DeliveryRecord? @relation(fields: [deliveryRecordId], references: [id])
+  observationId    String?
+  observation      Observation?    @relation(fields: [observationId], references: [id])
+  version          Int
+  snapshotJson     Json
+  editedById       String
+  editedAt         DateTime        @default(now())
+  comment          String?
+}
+
+model Comment {
+  id             String         @id @default(cuid())
+  authorId       String
+  author         User           @relation(fields: [authorId], references: [id])
+  authorRole     Role
+  body           String
+  audience       Audience       @default(STAFF)
+  targetType     String
+  targetId       String
+  pupilId        String?
+  tenantId       String
+  approvalStatus ApprovalStatus @default(APPROVED)
+  createdAt      DateTime       @default(now())
+  withdrawnAt    DateTime?
+}
+
+model Report {
+  id          String          @id @default(cuid())
+  pupilId     String
+  tenantId    String
+  authorId    String
+  author      User            @relation(fields: [authorId], references: [id])
+  authorRole  Role
+  frequency   String
+  periodStart DateTime
+  periodEnd   DateTime
+  body        String
+  audience    Audience
+  wordCount   Int
+  lateEntry   Boolean         @default(false)
+  createdAt   DateTime        @default(now())
+  addenda     ReportAddendum[]
+}
+
+model ReportAddendum {
+  id        String   @id @default(cuid())
+  reportId  String
+  report    Report   @relation(fields: [reportId], references: [id])
+  body      String
+  createdAt DateTime @default(now())
+  authorId  String
+}
+
+model ActionItem {
+  id          String   @id @default(cuid())
+  pupilId     String
+  tenantId    String
+  gapRef      String?
+  title       String
+  ownerUserId String
+  dueDate     DateTime
+  status      String   @default("OPEN")
+  escalated   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+}
+
+model AboutMeProfile {
+  id        String   @id @default(cuid())
+  pupilId   String   @unique
+  pupil     Pupil    @relation(fields: [pupilId], references: [id])
+  body      String
+  updatedAt DateTime @updatedAt
+}
+
+model PupilVoice {
+  id            String   @id @default(cuid())
+  pupilId       String
+  tenantId      String
+  content       String
+  captureMethod String
+  scribedById   String?
+  pupilAgrees   Boolean?
+  createdAt     DateTime @default(now())
+}
+
+model ReviewPack {
+  id                 String               @id @default(cuid())
+  pupilId            String
+  pupil              Pupil                @relation(fields: [pupilId], references: [id])
+  tenantId           String
+  meetingDate        DateTime?
+  status             String               @default("DRAFT")
+  frozenAt           DateTime?
+  snapshotJson       Json?
+  circulateBy        DateTime?
+  schoolReportBy     DateTime?
+  laDecisionBy       DateTime?
+  decisionLetterDate DateTime?
+  appealDeadline     DateTime?
+  createdAt          DateTime             @default(now())
+  contributions      ReviewContribution[]
+}
+
+model ReviewContribution {
+  id           String     @id @default(cuid())
+  reviewPackId String
+  reviewPack   ReviewPack @relation(fields: [reviewPackId], references: [id])
+  contributor  String
+  dueDate      DateTime?
+  receivedAt   DateTime?
+  status       String     @default("OUTSTANDING")
+  body         String?
+}
+
+model Concern {
+  id           String   @id @default(cuid())
+  pupilId      String
+  pupil        Pupil    @relation(fields: [pupilId], references: [id])
+  tenantId     String
+  raisedById   String
+  targetType   String?
+  targetId     String?
+  type         String
+  status       String   @default("RAISED")
+  body         String
+  ackDueAt     DateTime?
+  respondDueAt DateTime?
+  escalated    Boolean  @default(false)
+  legalHold    Boolean  @default(false)
+  createdAt    DateTime @default(now())
+}
+
+model ConsentRecord {
+  id           String    @id @default(cuid())
+  pupilId      String
+  tenantId     String
+  purpose      String
+  granted      Boolean
+  grantedAt    DateTime?
+  withdrawnAt  DateTime?
+  recordedById String
+}
+
+model RetentionPolicy {
+  id               String   @id @default(cuid())
+  tenantId         String
+  recordType       String
+  retainUntilYears Int      @default(25)
+  updatedAt        DateTime @updatedAt
+}
+
+model DeletionCertificate {
+  id           String   @id @default(cuid())
+  tenantId     String
+  pupilId      String?
+  scope        String
+  approvedById String
+  createdAt    DateTime @default(now())
+  detailsJson  Json
+}
+
+model BreachIncident {
+  id         String    @id @default(cuid())
+  tenantId   String
+  summary    String
+  detectedAt DateTime  @default(now())
+  notifiedAt DateTime?
+  status     String    @default("OPEN")
+  logJson    Json?
+}
+
+model NotificationPreference {
+  id     String @id @default(cuid())
+  userId String @unique
+  json   Json
+}
+
+model AuditEvent {
+  id         String   @id @default(cuid())
+  tenantId   String?
+  actorId    String?
+  actor      User?    @relation("AuditActor", fields: [actorId], references: [id])
+  actorRole  Role?
+  action     String
+  entityType String
+  entityId   String?
+  beforeJson Json?
+  afterJson  Json?
+  ip         String?
+  createdAt  DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([entityType, entityId])
+}

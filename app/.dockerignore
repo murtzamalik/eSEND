@@ -1,0 +1,16 @@
+node_modules
+.next
+.git
+storage
+coverage
+playwright-report
+test-results
+*.log
+.env
+.env.local
+.DS_Store
+README.md
+docs
+scripts
+**/*.test.ts
+vitest.config.ts

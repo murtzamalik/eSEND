@@ -1,0 +1,663 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>eSEND — Process & Wireframe Map</title>
+<style>
+  :root {
+    --bg: #f3f1ec;
+    --surface: #fffcf7;
+    --ink: #1c2430;
+    --muted: #5b6573;
+    --line: #d5d0c6;
+    --accent: #0f5c4c;
+    --accent-soft: #d8ebe5;
+    --warn: #8a4b12;
+    --warn-soft: #f3e2cf;
+    --miss: #7a2430;
+    --miss-soft: #f0d7db;
+    --ok: #0f5c4c;
+    --ok-soft: #d8ebe5;
+    --font: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, serif;
+    --ui: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--ui); }
+  body { min-height: 100vh; }
+  a { color: var(--accent); }
+  .app { max-width: 1180px; margin: 0 auto; padding: 20px 18px 48px; }
+  header.top {
+    display: flex; flex-wrap: wrap; gap: 12px 24px;
+    align-items: end; justify-content: space-between;
+    border-bottom: 1px solid var(--line); padding-bottom: 14px; margin-bottom: 18px;
+  }
+  .brand { font-family: var(--font); font-size: 28px; line-height: 1.1; margin: 0; letter-spacing: -0.02em; }
+  .brand span { color: var(--accent); }
+  .tagline { margin: 4px 0 0; color: var(--muted); font-size: 13px; max-width: 42ch; }
+  .tabs { display: flex; gap: 6px; flex-wrap: wrap; }
+  .tab {
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink);
+    padding: 8px 12px; border-radius: 4px; cursor: pointer; font-size: 13px;
+  }
+  .tab[aria-selected="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .panel { display: none; }
+  .panel.active { display: block; }
+  .layout { display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 16px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+  .card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 14px;
+  }
+  .card h2, .card h3 { font-family: var(--font); margin: 0 0 8px; font-weight: 600; }
+  .muted { color: var(--muted); font-size: 13px; }
+  .flow { display: grid; gap: 8px; }
+  .step {
+    display: grid; grid-template-columns: 36px 1fr auto; gap: 10px; align-items: center;
+    border: 1px solid var(--line); background: #fff; border-radius: 6px;
+    padding: 10px 12px; cursor: pointer; text-align: left; width: 100%;
+    font: inherit; color: inherit;
+  }
+  .step:hover { border-color: var(--accent); }
+  .step.active { border-color: var(--accent); background: var(--accent-soft); }
+  .step .n {
+    width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+    background: var(--ink); color: #fff; font-size: 12px; font-weight: 600;
+  }
+  .step.active .n { background: var(--accent); }
+  .step .title { font-weight: 600; font-size: 14px; }
+  .step .who { font-size: 12px; color: var(--muted); }
+  .step .arrow { color: var(--muted); font-size: 12px; }
+  .detail h3 { font-size: 20px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  .chip {
+    font-size: 11px; padding: 4px 8px; border-radius: 999px;
+    border: 1px solid var(--line); background: #fff;
+  }
+  .chip.must { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .chip.should { border-color: var(--warn); color: var(--warn); background: var(--warn-soft); }
+  .story-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+  .story-list li {
+    padding: 6px 8px; background: #fff;
+    border: 1px solid var(--line); border-left-width: 3px; border-left-color: var(--accent);
+    font-size: 13px;
+  }
+  .story-list .id { font-weight: 700; color: var(--accent); margin-right: 6px; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .btn {
+    border: 1px solid var(--accent); background: var(--accent); color: #fff;
+    padding: 8px 12px; border-radius: 4px; cursor: pointer; font: inherit; font-size: 13px;
+  }
+  .btn.ghost { background: transparent; color: var(--accent); }
+  .wire-shell {
+    display: grid; grid-template-columns: 180px 1fr; gap: 12px; min-height: 560px;
+  }
+  @media (max-width: 800px) { .wire-shell { grid-template-columns: 1fr; } }
+  .nav-list { display: grid; gap: 4px; align-content: start; }
+  .nav-list button {
+    text-align: left; border: 1px solid var(--line); background: #fff; padding: 8px 10px;
+    border-radius: 4px; cursor: pointer; font: inherit; font-size: 12px; color: var(--ink);
+  }
+  .nav-list button.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .screen {
+    border: 1px solid var(--line); background: #fff; border-radius: 6px; overflow: hidden;
+    min-height: 540px; display: flex; flex-direction: column;
+  }
+  .chrome {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 12px; border-bottom: 1px solid var(--line); background: #faf8f4;
+    font-size: 12px;
+  }
+  .chrome strong { font-family: var(--font); font-size: 14px; }
+  .role-pill {
+    font-size: 11px; padding: 3px 8px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); border: 1px solid #b7d7cd;
+  }
+  .screen-body { padding: 14px; flex: 1; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
+  .kpi {
+    flex: 1; min-width: 110px; border: 1px solid var(--line); border-radius: 4px; padding: 10px;
+  }
+  .kpi b { display: block; font-size: 20px; font-family: var(--font); }
+  .kpi span { font-size: 11px; color: var(--muted); }
+  .kpi.miss { background: var(--miss-soft); }
+  .kpi.ok { background: var(--ok-soft); }
+  .kpi.warn { background: var(--warn-soft); }
+  table.mini { width: 100%; border-collapse: collapse; font-size: 12px; }
+  table.mini th, table.mini td { border-bottom: 1px solid var(--line); padding: 7px 6px; text-align: left; }
+  table.mini th { color: var(--muted); font-weight: 600; }
+  .fake-btn {
+    display: inline-block; border: 1px solid var(--accent); background: var(--accent); color: #fff;
+    padding: 6px 10px; border-radius: 3px; font-size: 12px; cursor: pointer;
+  }
+  .fake-btn.ghost { background: #fff; color: var(--accent); }
+  .split { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  @media (max-width: 700px) { .split { grid-template-columns: 1fr; } }
+  .box { border: 1px solid var(--line); border-radius: 4px; padding: 10px; background: #faf8f4; font-size: 12px; }
+  .box h4 { margin: 0 0 6px; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
+  .label-not-ehcp {
+    display: inline-block; font-size: 10px; padding: 2px 6px; border: 1px dashed var(--warn);
+    color: var(--warn); margin-bottom: 6px;
+  }
+  .list-click { list-style: none; padding: 0; margin: 0; display: grid; gap: 6px; }
+  .list-click button.item {
+    width: 100%; text-align: left; border: 1px solid var(--line); background: #fff;
+    padding: 8px 10px; border-radius: 4px; cursor: pointer; font: inherit; font-size: 12px;
+  }
+  .list-click button.item:hover { border-color: var(--accent); }
+  .status { font-size: 11px; font-weight: 600; }
+  .status.miss { color: var(--miss); }
+  .status.ok { color: var(--ok); }
+  .status.warn { color: var(--warn); }
+  .legend { display: flex; gap: 12px; flex-wrap: wrap; font-size: 12px; color: var(--muted); margin: 0 0 10px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; margin-right: 4px; }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 12px; }
+  .filters button {
+    border: 1px solid var(--line); background: #fff; padding: 6px 10px; border-radius: 4px;
+    cursor: pointer; font: inherit; font-size: 12px;
+  }
+  .filters button.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+  .epic-block { margin-bottom: 14px; }
+  .epic-block h3 { font-family: var(--font); font-size: 16px; margin: 0 0 6px; }
+  .note {
+    margin-top: 10px; padding: 10px; border: 1px solid var(--line); background: #fff;
+    font-size: 12px; color: var(--muted);
+  }
+  .two-layer {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px;
+  }
+  .two-layer .layer {
+    border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; font-size: 12px; background: #fff;
+  }
+  .two-layer .layer.plan { border-top: 3px solid var(--ink); }
+  .two-layer .layer.live { border-top: 3px solid var(--accent); }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="top">
+    <div>
+      <h1 class="brand">e<span>SEND</span> blueprint</h1>
+      <p class="tagline">Lean stories · clickable process · wireframe map. No schema bloat.</p>
+    </div>
+    <div class="tabs" role="tablist">
+      <button class="tab" role="tab" aria-selected="true" data-tab="process">Process</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="wire">Wireframes</button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="stories">Stories</button>
+    </div>
+  </header>
+
+  <section id="panel-process" class="panel active" role="tabpanel">
+    <div class="two-layer">
+      <div class="layer plan"><strong>Layer 1</strong> — Official EHCP (read-only except LA amend)</div>
+      <div class="layer live"><strong>Layer 2</strong> — Live delivery & impact (school record)</div>
+    </div>
+    <div class="layout">
+      <div class="card">
+        <h2>Core loop</h2>
+        <p class="muted">Click a step → stories + open wireframe. Eight steps only.</p>
+        <div class="flow" id="flow"></div>
+      </div>
+      <div class="card detail" id="detail">
+        <h3>Select a step</h3>
+        <p class="muted">Detail appears here.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="panel-wire" class="panel" role="tabpanel">
+    <p class="legend">
+      <span><i class="dot" style="background:var(--accent)"></i>Primary action</span>
+      <span><i class="dot" style="background:var(--miss)"></i>Gap / miss</span>
+      <span><i class="dot" style="background:var(--warn)"></i>Needs attention</span>
+      Click chrome links and list rows — screens stay sparse on purpose.
+    </p>
+    <div class="wire-shell">
+      <nav class="nav-list" id="wire-nav" aria-label="Screens"></nav>
+      <div class="screen" id="wire-screen"></div>
+    </div>
+  </section>
+
+  <section id="panel-stories" class="panel" role="tabpanel">
+    <div class="filters" id="story-filters"></div>
+    <div id="story-board"></div>
+    <p class="note">Full list also in <a href="./user-stories.md">user-stories.md</a>. Could-items intentionally omitted.</p>
+  </section>
+</div>
+
+<script>
+const STORIES = [
+  { id:"A1", epic:"A", p:"Must", text:"Create school tenant and invite staff with roles" },
+  { id:"A2", epic:"A", p:"Must", text:"Professionals only see assigned pupils" },
+  { id:"A3", epic:"A", p:"Must", text:"Restrict C/D/J/K at entry level" },
+  { id:"A4", epic:"A", p:"Must", text:"Block a named adult without exposing why" },
+  { id:"A5", epic:"A", p:"Must", text:"Parent separate login; approved content only" },
+  { id:"A6", epic:"A", p:"Should", text:"Time-limited access for cover staff" },
+  { id:"B1", epic:"B", p:"Must", text:"Import EHCP PDF/Word as new version" },
+  { id:"B2", epic:"B", p:"Must", text:"Verify extract beside original before activate" },
+  { id:"B3", epic:"B", p:"Must", text:"Original file write-once + checksum" },
+  { id:"B4", epic:"B", p:"Must", text:"School cannot edit plan wording" },
+  { id:"B5", epic:"B", p:"Must", text:"Mark extract corrections ‘differs from original’" },
+  { id:"B6", epic:"B", p:"Must", text:"Open original plan separate from school records" },
+  { id:"C1", epic:"C", p:"Must", text:"Turn frequency into operational schedule" },
+  { id:"C2", epic:"C", p:"Must", text:"Assign provision to named person/service" },
+  { id:"C3", epic:"C", p:"Must", text:"Generate expected sessions from schedule" },
+  { id:"C4", epic:"C", p:"Must", text:"INSET/trips/closures not counted as missed" },
+  { id:"C5", epic:"C", p:"Must", text:"Add school-only provision (not EHCP)" },
+  { id:"C6", epic:"C", p:"Must", text:"Flag schedule that differs from plan" },
+  { id:"D1", epic:"D", p:"Must", text:"My Day shows unrecorded expected sessions" },
+  { id:"D2", epic:"D", p:"Must", text:"Log session in under 30 seconds" },
+  { id:"D3", epic:"D", p:"Must", text:"Observation separate from delivery" },
+  { id:"D4", epic:"D", p:"Must", text:"Edit own entry; keep version history" },
+  { id:"D5", epic:"D", p:"Must", text:"No future dates; late entry needs reason" },
+  { id:"D6", epic:"D", p:"Must", text:"External services log only their provision" },
+  { id:"E1", epic:"E", p:"Must", text:"SENCo approve / edit / return / reject" },
+  { id:"E2", epic:"E", p:"Must", text:"Simple logs can auto-publish; narratives need approval" },
+  { id:"E3", epic:"E", p:"Must", text:"Comment without changing record or plan" },
+  { id:"E4", epic:"E", p:"Must", text:"Withdraw with reason; no hard delete" },
+  { id:"E5", epic:"E", p:"Should", text:"Parent/pupil comments go to review queue" },
+  { id:"F1", epic:"F", p:"Must", text:"Missed / no-record visible automatically" },
+  { id:"F2", epic:"F", p:"Must", text:"Create action from a gap" },
+  { id:"F3", epic:"F", p:"Should", text:"Headteacher sees escalated overdue items" },
+  { id:"F4", epic:"F", p:"Must", text:"Record external therapy not received" },
+  { id:"G1", epic:"G", p:"Must", text:"Provision-to-evidence timeline" },
+  { id:"G2", epic:"G", p:"Must", text:"Outcome rating must cite evidence" },
+  { id:"G3", epic:"G", p:"Must", text:"Dashboard splits delivery vs progress" },
+  { id:"G4", epic:"G", p:"Should", text:"Export timeline PDF/CSV" },
+  { id:"H1", epic:"H", p:"Must", text:"Parent views plan + approved records" },
+  { id:"H2", epic:"H", p:"Must", text:"Parent contribution for review" },
+  { id:"H3", epic:"H", p:"Must", text:"Pupil voice with scribe attribution" },
+  { id:"H4", epic:"H", p:"Must", text:"About me profile linked to Section A" },
+  { id:"I1", epic:"I", p:"Must", text:"Generate review pack from approved records" },
+  { id:"I2", epic:"I", p:"Must", text:"Invite contributors; collect into pack" },
+  { id:"I3", epic:"I", p:"Must", text:"Freeze pack on circulation" },
+  { id:"I4", epic:"I", p:"Must", text:"Track statutory review dates" },
+  { id:"I5", epic:"I", p:"Must", text:"Export Word + accessible PDF" },
+  { id:"J1", epic:"J", p:"Must", text:"LA drafts and issues new plan version" },
+  { id:"J2", epic:"J", p:"Must", text:"Server stamp who/role/time; immutable" },
+  { id:"J3", epic:"J", p:"Must", text:"SENCo change-impact prompts" },
+  { id:"J4", epic:"J", p:"Must", text:"Compare versions; match provision changes" },
+  { id:"J5", epic:"J", p:"Should", text:"Social worker recommends; cannot amend" },
+  { id:"K1", epic:"K", p:"Must", text:"Raise concern → school DSL route" },
+  { id:"K2", epic:"K", p:"Must", text:"Append-only audit trail" },
+  { id:"K3", epic:"K", p:"Must", text:"DPO rights-request pack with redaction" },
+  { id:"K4", epic:"K", p:"Must", text:"Dispute triggers legal hold" },
+  { id:"K5", epic:"K", p:"Must", text:"Parent disputes record; original stays" },
+  { id:"L1", epic:"L", p:"Must", text:"Link-only alerts for key events" },
+  { id:"L2", epic:"L", p:"Should", text:"User configures which alerts" },
+];
+
+const EPICS = {
+  A: "Access", B: "Plan import", C: "Provision", D: "Daily log",
+  E: "Approval", F: "Gaps", G: "Impact", H: "Parent/pupil",
+  I: "Reviews", J: "LA amend", K: "Safety", L: "Alerts"
+};
+
+const STEPS = [
+  { id:"intake", n:1, title:"Import & verify plan", who:"LA · SENCo · School admin", stories:["B1","B2","B3","B4","B5","B6"], screen:"import",
+    blurb:"Bring LA file in. Extract fields. Activate only after human check. Original never overwritten." },
+  { id:"setup", n:2, title:"Assign & schedule", who:"SENCo · School admin", stories:["C1","C2","C3","C4","C5","C6"], screen:"assign",
+    blurb:"Translate plan wording into timetable + named owners. Expected sessions generate themselves." },
+  { id:"daily", n:3, title:"Log delivery", who:"TA · Teacher · Therapist", stories:["D1","D2","D3","D4","D5","D6"], screen:"myday",
+    blurb:"My Day → three-tap log. Delivery and observation stay separate." },
+  { id:"approve", n:4, title:"Review & publish", who:"SENCo", stories:["E1","E2","E3","E4","E5","L1"], screen:"approve",
+    blurb:"Approve or return. Comments never rewrite records. Narratives need a human gate." },
+  { id:"gaps", n:5, title:"See gaps → act", who:"SENCo · Headteacher", stories:["F1","F2","F3","F4","G3"], screen:"dashboard",
+    blurb:"No-record stays visible. Actions have owners. External gaps don’t blame the school." },
+  { id:"impact", n:6, title:"Evidence & progress", who:"SENCo · Teacher", stories:["G1","G2","G4","H3","H4"], screen:"timeline",
+    blurb:"Timeline shows promised vs done vs evidence. Ratings must cite a source." },
+  { id:"review", n:7, title:"Assemble review pack", who:"SENCo · Parent · Pupil", stories:["I1","I2","I3","I4","I5","H1","H2"], screen:"review",
+    blurb:"Pack builds from approved records. Freeze on circulate. Track statutory dates." },
+  { id:"amend", n:8, title:"LA amends version", who:"LA user only", stories:["J1","J2","J3","J4","J5"], screen:"amend",
+    blurb:"New version only. History intact. SENCo gets impact prompts; school never edits the plan." },
+];
+
+const SCREENS = [
+  { id:"dashboard", label:"SENCo dashboard", role:"SENCo" },
+  { id:"import", label:"Import & verify", role:"SENCo" },
+  { id:"pupil", label:"Pupil hub", role:"SENCo" },
+  { id:"assign", label:"Assign provision", role:"SENCo" },
+  { id:"myday", label:"My Day", role:"Teaching assistant" },
+  { id:"log", label:"Log session", role:"Teaching assistant" },
+  { id:"approve", label:"Approval queue", role:"SENCo" },
+  { id:"timeline", label:"Provision timeline", role:"SENCo" },
+  { id:"review", label:"Review pack", role:"SENCo" },
+  { id:"parent", label:"Parent portal", role:"Parent" },
+  { id:"amend", label:"LA amendment", role:"LA user" },
+];
+
+let activeStep = "intake";
+let activeScreen = "dashboard";
+let storyFilter = "All";
+
+function storyById(id){ return STORIES.find(s => s.id === id); }
+
+function renderFlow(){
+  const el = document.getElementById("flow");
+  el.innerHTML = STEPS.map(s => `
+    <button class="step ${s.id===activeStep?"active":""}" data-step="${s.id}">
+      <span class="n">${s.n}</span>
+      <span>
+        <div class="title">${s.title}</div>
+        <div class="who">${s.who}</div>
+      </span>
+      <span class="arrow">Open →</span>
+    </button>
+  `).join("");
+  el.querySelectorAll(".step").forEach(btn => {
+    btn.addEventListener("click", () => {
+      activeStep = btn.dataset.step;
+      const step = STEPS.find(x => x.id === activeStep);
+      activeScreen = step.screen;
+      renderFlow(); renderDetail();
+    });
+  });
+}
+
+function renderDetail(){
+  const step = STEPS.find(x => x.id === activeStep);
+  const stories = step.stories.map(storyById).filter(Boolean);
+  document.getElementById("detail").innerHTML = `
+    <h3>${step.n}. ${step.title}</h3>
+    <p class="muted">${step.who}</p>
+    <p style="font-size:14px;margin:10px 0">${step.blurb}</p>
+    <div class="chips">
+      ${stories.map(s => `<span class="chip ${s.p.toLowerCase()}">${s.id} · ${s.p}</span>`).join("")}
+    </div>
+    <ul class="story-list">
+      ${stories.map(s => `<li><span class="id">${s.id}</span>${s.text}</li>`).join("")}
+    </ul>
+    <div class="actions">
+      <button class="btn" id="goto-wire">Open wireframe</button>
+      <button class="btn ghost" id="goto-stories">All stories</button>
+    </div>
+  `;
+  document.getElementById("goto-wire").onclick = () => {
+    activeScreen = step.screen;
+    selectTab("wire");
+    renderWire();
+  };
+  document.getElementById("goto-stories").onclick = () => {
+    storyFilter = step.stories[0].charAt(0);
+    selectTab("stories");
+    renderStories();
+  };
+}
+
+function selectTab(name){
+  document.querySelectorAll(".tab").forEach(t => {
+    t.setAttribute("aria-selected", t.dataset.tab === name ? "true" : "false");
+  });
+  document.querySelectorAll(".panel").forEach(p => p.classList.remove("active"));
+  document.getElementById("panel-" + name).classList.add("active");
+}
+
+document.querySelectorAll(".tab").forEach(t => {
+  t.addEventListener("click", () => {
+    selectTab(t.dataset.tab);
+    if (t.dataset.tab === "wire") renderWire();
+    if (t.dataset.tab === "stories") renderStories();
+  });
+});
+
+function chrome(role, title, links){
+  return `
+    <div class="chrome">
+      <div>
+        <strong>eSEND</strong>
+        <span style="color:var(--muted);margin-left:8px">${title}</span>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+        ${(links||[]).map(l => `<a href="#" data-go="${l.to}" style="font-size:12px">${l.label}</a>`).join("")}
+        <span class="role-pill">${role}</span>
+      </div>
+    </div>
+  `;
+}
+
+function bindGoes(root){
+  root.querySelectorAll("[data-go]").forEach(a => {
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      activeScreen = a.getAttribute("data-go");
+      renderWire();
+    });
+  });
+}
+
+function screenHTML(id){
+  switch(id){
+    case "dashboard": return `
+      ${chrome("SENCo", "School overview", [{label:"Pupils",to:"pupil"},{label:"Approvals",to:"approve"},{label:"Reviews",to:"review"}])}
+      <div class="screen-body">
+        <div class="row">
+          <div class="kpi ok"><b>86%</b><span>Provision logged this week</span></div>
+          <div class="kpi miss"><b>4</b><span>No-record sessions</span></div>
+          <div class="kpi warn"><b>7</b><span>Awaiting approval</span></div>
+          <div class="kpi"><b>2</b><span>Reviews due ≤14 days</span></div>
+        </div>
+        <p class="muted" style="margin:0 0 8px">Delivery ≠ progress. Gaps show even if nobody logs.</p>
+        <table class="mini">
+          <thead><tr><th>Pupil</th><th>Gap</th><th></th></tr></thead>
+          <tbody>
+            <tr><td>Jamie Smith</td><td><span class="status miss">F-001 phonics — no record Thu</span></td>
+              <td><button class="fake-btn ghost" data-go="timeline">Timeline</button></td></tr>
+            <tr><td>Jamie Smith</td><td><span class="status warn">G-001 SALT — not received</span></td>
+              <td><button class="fake-btn ghost" data-go="pupil">Open</button></td></tr>
+          </tbody>
+        </table>
+      </div>`;
+    case "import": return `
+      ${chrome("SENCo", "Import EHCP", [{label:"Dashboard",to:"dashboard"},{label:"Assign",to:"assign"}])}
+      <div class="screen-body">
+        <div class="split">
+          <div class="box"><h4>Original file</h4>
+            <p>SAMPLE-EHCP-0001.pdf<br/>Checksum verified<br/>Anytown Council · issued 01 Sep 2025</p>
+          </div>
+          <div class="box"><h4>Extracted (editable copy only)</h4>
+            <p>Name: Jamie Smith<br/>F-001: 4 × 30 min / week<br/><span class="status warn">Flag: vague wording on F-003 “as needed”</span></p>
+          </div>
+        </div>
+        <div class="row" style="margin-top:12px">
+          <button class="fake-btn" data-go="assign">Confirm & activate</button>
+          <button class="fake-btn ghost">Mark differs from original</button>
+        </div>
+        <p class="note">Activate adds a version. It never edits an existing plan version.</p>
+      </div>`;
+    case "pupil": return `
+      ${chrome("SENCo", "Jamie Smith · Year 4", [{label:"Dashboard",to:"dashboard"},{label:"Timeline",to:"timeline"},{label:"Review",to:"review"}])}
+      <div class="screen-body">
+        <div class="row">
+          <button class="fake-btn">Plan (Layer 1)</button>
+          <button class="fake-btn ghost">Live record (Layer 2)</button>
+          <button class="fake-btn ghost" data-go="assign">Provision</button>
+        </div>
+        <div class="box" style="margin-bottom:10px">
+          <span class="label-not-ehcp">School record — not part of the EHCP</span>
+          <div>Today: 3/4 expected sessions logged · 1 no-record · 1 observation pending approval</div>
+        </div>
+        <ul class="list-click">
+          <li><button class="item" data-go="timeline"><strong>F-001</strong> Phonics · <span class="status miss">no record Thu</span></button></li>
+          <li><button class="item" data-go="assign"><strong>F-004</strong> Social communication · assigned Learning mentor</button></li>
+          <li><button class="item" data-go="timeline"><strong>E reading</strong> Outcome · needs evidence this term</button></li>
+        </ul>
+      </div>`;
+    case "assign": return `
+      ${chrome("SENCo", "Assign & schedule", [{label:"Pupil",to:"pupil"},{label:"My Day preview",to:"myday"}])}
+      <div class="screen-body">
+        <table class="mini">
+          <thead><tr><th>Item</th><th>Plan wording</th><th>Schedule</th><th>Owner</th></tr></thead>
+          <tbody>
+            <tr><td>F-001</td><td>4 × 30 min / week</td><td>Mon–Thu 09:00</td><td>Named TA</td></tr>
+            <tr><td>F-003</td><td>As needed</td><td><span class="status warn">No expected sessions</span></td><td>All staff</td></tr>
+            <tr><td>G-001</td><td>1 × 45 min / fortnight</td><td>External</td><td>NHS SALT</td></tr>
+          </tbody>
+        </table>
+        <div class="row" style="margin-top:12px">
+          <button class="fake-btn" data-go="myday">Save schedule</button>
+          <button class="fake-btn ghost">Add school-only provision</button>
+        </div>
+      </div>`;
+    case "myday": return `
+      ${chrome("Teaching assistant", "My Day · Tue 3 Nov", [{label:"Log selected",to:"log"},{label:"Pupil",to:"pupil"}])}
+      <div class="screen-body">
+        <ul class="list-click">
+          <li><button class="item" data-go="log"><strong>Jamie · F-001 Phonics</strong><br/>09:00–09:30 · <span class="status warn">Not logged</span></button></li>
+          <li><button class="item" data-go="log"><strong>Jamie · F-005 Fine motor</strong><br/>11:00–11:20 · <span class="status ok">Delivered</span></button></li>
+          <li><button class="item"><strong>Group · social skills</strong><br/>14:00 · shared session</button></li>
+        </ul>
+        <p class="note">Unlogged expected items stay highlighted. End-of-day reminder is optional.</p>
+      </div>`;
+    case "log": return `
+      ${chrome("Teaching assistant", "Log session · F-001", [{label:"My Day",to:"myday"},{label:"Submit → queue",to:"approve"}])}
+      <div class="screen-body">
+        <div class="box" style="margin-bottom:10px">
+          <h4>Pre-filled</h4>
+          Jamie Smith · F-001 · 09:00–09:30 · 1:1 / group ≤3
+        </div>
+        <div class="row">
+          <button class="fake-btn">Delivered</button>
+          <button class="fake-btn ghost">Partial</button>
+          <button class="fake-btn ghost">Missed</button>
+        </div>
+        <div class="box" style="margin:10px 0">
+          <h4>Optional note</h4>
+          Engaged with phoneme cards; needed movement break mid-session.
+        </div>
+        <button class="fake-btn" data-go="approve">Submit</button>
+        <button class="fake-btn ghost" data-go="myday">Add observation instead</button>
+      </div>`;
+    case "approve": return `
+      ${chrome("SENCo", "Approval queue", [{label:"Dashboard",to:"dashboard"},{label:"Timeline",to:"timeline"}])}
+      <div class="screen-body">
+        <table class="mini">
+          <thead><tr><th>Entry</th><th>Type</th><th>Action</th></tr></thead>
+          <tbody>
+            <tr>
+              <td>Jamie · F-001 note by TA</td><td>Narrative</td>
+              <td>
+                <button class="fake-btn">Approve</button>
+                <button class="fake-btn ghost">Return</button>
+              </td>
+            </tr>
+            <tr>
+              <td>Jamie · F-005 session</td><td>Simple log</td>
+              <td><span class="status ok">Auto-published</span></td>
+            </tr>
+          </tbody>
+        </table>
+        <p class="note">Edit-with-comment keeps original. Parent sees approved version only.</p>
+      </div>`;
+    case "timeline": return `
+      ${chrome("SENCo", "Timeline · F-001 Phonics", [{label:"Pupil",to:"pupil"},{label:"Export",to:"review"}])}
+      <div class="screen-body">
+        <div class="row">
+          <div class="kpi ok"><b>3</b><span>Delivered</span></div>
+          <div class="kpi miss"><b>1</b><span>No record</span></div>
+          <div class="kpi"><b>2</b><span>Evidence items</span></div>
+        </div>
+        <ul class="list-click">
+          <li>Mon — Delivered 30m · work sample attached</li>
+          <li>Tue — Delivered 30m · observation approved</li>
+          <li>Wed — Delivered 25m · partial · pupil absent last 5m</li>
+          <li><span class="status miss">Thu — Expected · no record</span>
+            <button class="fake-btn ghost" style="margin-left:8px" data-go="dashboard">Create action</button></li>
+        </ul>
+      </div>`;
+    case "review": return `
+      ${chrome("SENCo", "Annual review pack", [{label:"Pupil",to:"pupil"},{label:"Parent view",to:"parent"}])}
+      <div class="screen-body">
+        <div class="box" style="margin-bottom:10px">
+          <h4>Statutory tracker</h4>
+          Meeting 15 Jul · circulate by 1 Jul · school report by 29 Jul · LA decision by 12 Aug
+        </div>
+        <ul class="list-click">
+          <li>Outcomes + evidence — ready</li>
+          <li>Provision required vs delivered — ready</li>
+          <li>Parent contribution — waiting</li>
+          <li>Pupil voice — ready</li>
+        </ul>
+        <div class="row" style="margin-top:12px">
+          <button class="fake-btn">Generate pack</button>
+          <button class="fake-btn ghost">Invite contributors</button>
+          <button class="fake-btn ghost">Freeze & circulate</button>
+        </div>
+      </div>`;
+    case "parent": return `
+      ${chrome("Parent", "Jamie’s EHCP record", [{label:"Contribute",to:"review"}])}
+      <div class="screen-body">
+        <div class="box" style="margin-bottom:10px">
+          Current plan v1 · read-only · open original file
+        </div>
+        <ul class="list-click">
+          <li>This week: phonics delivered Mon–Wed</li>
+          <li>Approved observation: “calmer after sensory pass”</li>
+          <li><button class="item">Add home comment</button></li>
+          <li><button class="item">Dispute a record</button></li>
+        </ul>
+        <p class="note">Notifications are link-only. Safeguarding content never auto-publishes.</p>
+      </div>`;
+    case "amend": return `
+      ${chrome("LA user", "Amend plan · new version", [{label:"Compare",to:"pupil"}])}
+      <div class="screen-body">
+        <div class="split">
+          <div class="box"><h4>Version 1</h4>F-004 · 1 × 30 min / week</div>
+          <div class="box"><h4>Draft → Version 2</h4>F-004 · 2 × 30 min / week</div>
+        </div>
+        <div class="box" style="margin:10px 0">
+          <h4>Required</h4>
+          Reason · effective date · authority reference<br/>
+          Stamp set by server — not editable
+        </div>
+        <button class="fake-btn">Issue version 2</button>
+        <p class="note">School users have no amend control. History stays append-only.</p>
+      </div>`;
+    default: return `<div class="screen-body">Unknown screen</div>`;
+  }
+}
+
+function renderWire(){
+  const nav = document.getElementById("wire-nav");
+  nav.innerHTML = SCREENS.map(s => `
+    <button class="${s.id===activeScreen?"active":""}" data-screen="${s.id}">${s.label}</button>
+  `).join("");
+  nav.querySelectorAll("button").forEach(b => {
+    b.addEventListener("click", () => { activeScreen = b.dataset.screen; renderWire(); });
+  });
+  const screen = document.getElementById("wire-screen");
+  screen.innerHTML = screenHTML(activeScreen);
+  bindGoes(screen);
+}
+
+function renderStories(){
+  const filters = ["All", ...Object.keys(EPICS)];
+  const bar = document.getElementById("story-filters");
+  bar.innerHTML = filters.map(f => `
+    <button class="${storyFilter===f?"active":""}" data-f="${f}">${f==="All"?"All":f+" · "+EPICS[f]}</button>
+  `).join("");
+  bar.querySelectorAll("button").forEach(b => {
+    b.addEventListener("click", () => { storyFilter = b.dataset.f; renderStories(); });
+  });
+  const list = storyFilter === "All" ? STORIES : STORIES.filter(s => s.epic === storyFilter);
+  const byEpic = {};
+  list.forEach(s => { (byEpic[s.epic] ||= []).push(s); });
+  document.getElementById("story-board").innerHTML = Object.keys(byEpic).map(epic => `
+    <div class="epic-block card" style="margin-bottom:10px">
+      <h3>${epic} — ${EPICS[epic]}</h3>
+      <ul class="story-list">
+        ${byEpic[epic].map(s => `
+          <li><span class="id">${s.id}</span>
+            <span class="chip ${s.p.toLowerCase()}" style="margin-right:6px">${s.p}</span>
+            ${s.text}
+          </li>`).join("")}
+      </ul>
+    </div>
+  `).join("");
+}
+
+renderFlow();
+renderDetail();
+renderWire();
+renderStories();
+</script>
+</body>
+</html>

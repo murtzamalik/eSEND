@@ -1,0 +1,9 @@
+node_modules
+.next
+.env
+storage
+coverage
+playwright-report
+test-results
+*.log
+src/generated

@@ -1,0 +1,38 @@
+# OS
+.DS_Store
+Thumbs.db
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+**/.env
+!**/.env.example
+
+# Dependencies & builds
+**/node_modules/
+**/.next/
+**/out/
+**/dist/
+**/coverage/
+**/playwright-report/
+**/test-results/
+**/*.tsbuildinfo
+
+# App runtime / local data
+app/storage/
+**/storage/
+
+# Logs
+*.log
+npm-debug.log*
+
+# IDE / agent skill caches (not product source)
+app/.agents/
+app/.claude/
+app/.windsurf/
+.idea/
+.vscode/
+
+# Local git archive from re-root (if present)
+.git-app-archive/

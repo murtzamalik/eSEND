@@ -1,0 +1,22 @@
+import { NextResponse } from "next/server";
+import { getSessionUser } from "@/lib/auth";
+import { activatePlan } from "@/lib/plan-vault";
+
+export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
+  const { id } = await ctx.params;
+  const body = await req.json().catch(() => ({}));
+  try {
+    const plan = await activatePlan({
+      planId: id,
+      actorId: user.id,
+      actorRole: user.role,
+      differsFromOriginal: body.differsFromOriginal,
+    });
+    return NextResponse.json({ plan });
+  } catch (e) {
+    const err = e as Error & { code?: string };
+    return NextResponse.json({ error: err.code || err.message }, { status: 400 });
+  }
+}

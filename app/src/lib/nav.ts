@@ -1,0 +1,114 @@
+import type { Role } from "@prisma/client";
+import { canApprove, canManagePupils, isParentPool } from "./rbac";
+
+export type NavItem = {
+  href: string;
+  label: string;
+  match: (pathname: string) => boolean;
+};
+
+/** Production nav matrix — only show what the role is allowed to operate. */
+export function navForRole(role: Role | string | undefined | null): NavItem[] {
+  if (!role) return [];
+  if (isParentPool(role as Role)) {
+    return [
+      {
+        href: "/app/parent",
+        label: "Family",
+        match: (p) => p.startsWith("/app/parent"),
+      },
+    ];
+  }
+  if (role === "SYSTEM_ADMIN") {
+    return [
+      {
+        href: "/app",
+        label: "System",
+        match: (p) => p === "/app",
+      },
+    ];
+  }
+
+  const items: NavItem[] = [];
+
+  if (
+    ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN", "TA", "TEACHER", "LA_USER", "LA_ADMIN", "DPO"].includes(
+      role
+    )
+  ) {
+    items.push({
+      href: "/app",
+      label: "Pupils",
+      match: (p) => p === "/app" || p.startsWith("/app/pupils"),
+    });
+  }
+
+  if (["SENCO", "TA", "TEACHER"].includes(role)) {
+    items.push({
+      href: "/app/my-day",
+      label: "My Day",
+      match: (p) => p.startsWith("/app/my-day"),
+    });
+  }
+
+  if (canApprove(role as Role)) {
+    items.push({
+      href: "/app/approvals",
+      label: "Approvals",
+      match: (p) => p.startsWith("/app/approvals"),
+    });
+  }
+
+  if (["SENCO", "SCHOOL_ADMIN", "SYSTEM_ADMIN", "DPO"].includes(role)) {
+    items.push({
+      href: "/docs/pilot",
+      label: "Pilot gates",
+      match: (p) => p.startsWith("/docs"),
+    });
+  }
+
+  return items;
+}
+
+export function homeForRole(role: Role | string): string {
+  if (isParentPool(role as Role)) return "/app/parent";
+  if (role === "TA" || role === "TEACHER") return "/app/my-day";
+  return "/app";
+}
+
+export function canAccessPath(role: Role | string, pathname: string): boolean {
+  if (pathname.startsWith("/docs/pilot")) {
+    return ["SENCO", "SCHOOL_ADMIN", "SYSTEM_ADMIN", "DPO"].includes(role);
+  }
+  if (pathname.startsWith("/app/parent")) {
+    return isParentPool(role as Role);
+  }
+  if (pathname.startsWith("/app/my-day")) {
+    return ["SENCO", "TA", "TEACHER"].includes(role);
+  }
+  if (pathname.startsWith("/app/approvals")) {
+    return canApprove(role as Role);
+  }
+  if (pathname.startsWith("/app/pupils/new") || pathname.startsWith("/app/pupils/import")) {
+    return canManagePupils(role as Role);
+  }
+  if (pathname.startsWith("/app/pupils")) {
+    if (role === "SYSTEM_ADMIN") return false;
+    if (isParentPool(role as Role)) return true;
+    return [
+      "SENCO",
+      "HEADTEACHER",
+      "SCHOOL_ADMIN",
+      "TA",
+      "TEACHER",
+      "LA_USER",
+      "LA_ADMIN",
+      "DPO",
+    ].includes(role);
+  }
+  if (pathname === "/app" || pathname === "/app/") {
+    if (isParentPool(role as Role)) return false;
+    return true;
+  }
+  return pathname.startsWith("/app");
+}
