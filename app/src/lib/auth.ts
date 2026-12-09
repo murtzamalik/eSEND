@@ -1,8 +1,9 @@
 import { cookies } from "next/headers";
 import { prisma } from "./db";
+import { randomBytes } from "crypto";
 import { hashToken, newSessionToken, verifyPassword, hashPassword } from "./crypto";
 import { writeAudit } from "./audit";
-import { generateTotpSecret, isValidTotpSecret, otpauthUri, verifyTotp } from "./totp";
+import { isValidTotpSecret, verifyTotp } from "./totp";
 import type { Role, User } from "@prisma/client";
 
 export const COOKIE = "esend_session";
@@ -22,12 +23,26 @@ export type SessionUser = {
 export const MAX_FAILED_LOGINS = 5;
 export const LOCKOUT_MS = 1000 * 60 * 15;
 
-export type MfaEnrollment = { secret: string; otpauthUri: string };
-
+/**
+ * Login errors. Before the password is proven, every failure is INVALID_CREDENTIALS, so the answer never
+ * shows whether an email has an account, is locked, or is still waiting for its invite to be used.
+ * The other errors only follow a correct password.
+ */
 export type LoginResult =
-  | { error: "INVALID_CREDENTIALS" | "ACCESS_REVOKED" | "ACCESS_EXPIRED" | "ACCOUNT_LOCKED" | "PASSWORD_NOT_SET" | "MFA_REQUIRED" | "MFA_INVALID" }
-  | { error: "MFA_ENROLL_REQUIRED"; enrollment: MfaEnrollment; codeRejected?: boolean }
+  | { error: "INVALID_CREDENTIALS" | "ACCESS_REVOKED" | "ACCESS_EXPIRED" | "MFA_REQUIRED" | "MFA_INVALID" | "MFA_NOT_SET_UP" }
   | { error?: undefined; token: string; user: SessionUser; expiresAt: Date };
+
+/** Whether this account must set up MFA, which only its invite or set-up link can do. */
+export function needsMfaEnrolment(user: Pick<User, "mfaEnabled" | "mfaSecret">) {
+  return user.mfaEnabled && !isValidTotpSecret(user.mfaSecret);
+}
+
+// A hash of a random password: unknown emails are checked against it so they take as long as real ones.
+let dummyHash: Promise<string> | null = null;
+function timingDummyHash() {
+  dummyHash ??= hashPassword(randomBytes(32).toString("hex"));
+  return dummyHash;
+}
 
 async function recordLoginFailure(user: User, ip?: string, reason?: string) {
   const count = user.failedLoginCount + 1;
@@ -60,63 +75,42 @@ export async function login(
     return { error: "INVALID_CREDENTIALS" };
   }
   const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
-  if (!user) return { error: "INVALID_CREDENTIALS" };
-  if (user.lockedUntil && user.lockedUntil > new Date()) return { error: "ACCOUNT_LOCKED" };
-  // Invited accounts carry a random hash nobody knows; tell them to use their invite link.
-  if (user.passwordSetRequired) return { error: "PASSWORD_NOT_SET" };
-  const ok = await verifyPassword(password, user.passwordHash);
+  if (!user) {
+    await verifyPassword(password, await timingDummyHash());
+    return { error: "INVALID_CREDENTIALS" };
+  }
+  if (user.lockedUntil && user.lockedUntil > new Date()) {
+    // Same answer and the same work as a wrong password, and no password check, so a lockout is not an oracle.
+    await verifyPassword(password, await timingDummyHash());
+    return { error: "INVALID_CREDENTIALS" };
+  }
+  // Invited accounts that have not used their link carry a random hash nobody knows, so this fails for them too.
+  const ok = (await verifyPassword(password, user.passwordHash)) && !user.passwordSetRequired;
   if (!ok) {
-    await recordLoginFailure(user, opts?.ip, "password");
+    await recordLoginFailure(user, opts?.ip, user.passwordSetRequired ? "password_not_set" : "password");
     return { error: "INVALID_CREDENTIALS" };
   }
   if (user.accessRevokedAt) return { error: "ACCESS_REVOKED" };
   if (user.accessExpiresAt && user.accessExpiresAt < new Date()) return { error: "ACCESS_EXPIRED" };
 
   if (user.mfaEnabled) {
+    // MFA is set up only through the account's one-time invite or set-up link, never by whoever knows
+    // the password first (see consumePasswordSetToken).
+    if (needsMfaEnrolment(user)) return { error: "MFA_NOT_SET_UP" };
+    const secret = user.mfaSecret as string;
     const code = (opts?.mfaCode || "").replace(/\s+/g, "");
-    // A legacy placeholder secret (e.g. "totp-dev-000000") counts as not enrolled.
-    const secret = isValidTotpSecret(user.mfaSecret) ? user.mfaSecret : null;
-    if (!secret) {
-      // First MFA login: issue a pending secret, promote it once the user proves their app works.
-      let pending = user.mfaPendingSecret;
-      if (!pending) {
-        pending = generateTotpSecret();
-        await prisma.user.update({ where: { id: user.id }, data: { mfaPendingSecret: pending } });
-      }
-      const enrollment = { secret: pending, otpauthUri: otpauthUri(pending, user.email) };
-      if (!code) return { error: "MFA_ENROLL_REQUIRED", enrollment };
-      const step = verifyTotp(pending, code);
-      if (step === null) {
-        await recordLoginFailure(user, opts?.ip, "mfa_enrol");
-        return { error: "MFA_ENROLL_REQUIRED", enrollment, codeRejected: true };
-      }
-      await prisma.user.update({
-        where: { id: user.id },
-        data: { mfaSecret: pending, mfaPendingSecret: null, mfaLastUsedStep: step },
-      });
-      await writeAudit({
-        tenantId: user.organisationId,
-        actorId: user.id,
-        actorRole: user.role,
-        action: "AUTH_MFA_ENROLLED",
-        entityType: "User",
-        entityId: user.id,
-        ip: opts?.ip,
-      });
-    } else {
-      if (!code) return { error: "MFA_REQUIRED" };
-      const step = verifyTotp(secret, code, { afterStep: user.mfaLastUsedStep });
-      if (step === null) {
-        await recordLoginFailure(user, opts?.ip, "mfa");
-        return { error: "MFA_INVALID" };
-      }
-      // Conditional write so two parallel requests cannot both spend the same code.
-      const claimed = await prisma.user.updateMany({
-        where: { id: user.id, OR: [{ mfaLastUsedStep: null }, { mfaLastUsedStep: { lt: step } }] },
-        data: { mfaLastUsedStep: step },
-      });
-      if (claimed.count !== 1) return { error: "MFA_INVALID" };
+    if (!code) return { error: "MFA_REQUIRED" };
+    const step = verifyTotp(secret, code, { afterStep: user.mfaLastUsedStep });
+    if (step === null) {
+      await recordLoginFailure(user, opts?.ip, "mfa");
+      return { error: "MFA_INVALID" };
     }
+    // Conditional write so two parallel requests cannot both spend the same code.
+    const claimed = await prisma.user.updateMany({
+      where: { id: user.id, OR: [{ mfaLastUsedStep: null }, { mfaLastUsedStep: { lt: step } }] },
+      data: { mfaLastUsedStep: step },
+    });
+    if (claimed.count !== 1) return { error: "MFA_INVALID" };
   }
 
   if (user.failedLoginCount || user.lockedUntil) {

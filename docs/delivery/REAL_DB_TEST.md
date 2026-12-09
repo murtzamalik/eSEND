@@ -21,4 +21,4 @@ Fixes made from this run:
 
 As designed, uploads are refused in production until a virus scanner is configured (`SCANNER=clamav`). This includes plan imports, so a scanner is needed before go-live.
 
-To repeat: start Postgres, set `DATABASE_URL`, run `npx prisma db push --force-reset`, `npm run db:seed`, `npm run db:audit-lock`, `npm run build`, start with `next start` and `CRON_SECRET=smoke-cron-secret`, then run the script. It deletes everything at the end, so use a throwaway database.
+To repeat: start Postgres, set `DATABASE_URL`, run `npx prisma db push --force-reset`, `DEMO_MFA_OUT=demo-mfa.json npm run db:seed`, `npm run db:audit-lock`, `npm run build`, start with `next start` and `CRON_SECRET=smoke-cron-secret`, then run the script with `DEMO_MFA_FILE=demo-mfa.json`. It deletes everything at the end, so use a throwaway database.

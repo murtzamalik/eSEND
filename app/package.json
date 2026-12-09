@@ -21,7 +21,8 @@
     "docker:logs": "docker compose logs -f esend",
     "docker:deploy": "docker compose down && docker compose up -d --build",
     "db:audit-lock": "prisma db execute --file prisma/sql/audit-append-only.sql --schema prisma/schema.prisma",
-    "jobs:nightly": "tsx scripts/generate-sessions.ts"
+    "jobs:nightly": "tsx scripts/generate-sessions.ts",
+    "scanner:check": "tsx scripts/check-scanner.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

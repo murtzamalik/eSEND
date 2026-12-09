@@ -24,7 +24,7 @@ let u: ReturnType<typeof seedTwoSchools>;
 const as = (user: SessionUser) => (currentUser = user);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32, 1)]);
 const PDF = Buffer.from("%PDF-1.4\nhello");
-const EICAR = "X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
+const EICAR = String.raw`X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*`;
 function upload(fields: Record<string, string>, bytes: Buffer, name = "f.bin") {
   const fd = new FormData();
   fd.append("file", new File([new Uint8Array(bytes)], name));

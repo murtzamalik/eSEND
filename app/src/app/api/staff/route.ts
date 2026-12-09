@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
+import { getSessionUser, needsMfaEnrolment } from "@/lib/auth";
 import { canManagePupils } from "@/lib/rbac";
 import { prisma } from "@/lib/db";
 import { AuthzError, PROFESSIONAL_ROLES, withAuthz } from "@/lib/authz";
@@ -7,7 +7,12 @@ import { inviteStaff, validateStaffRows, type StaffRow } from "@/lib/staff";
 import { readSpreadsheet, rowsToObjects, SpreadsheetError } from "@/lib/spreadsheet";
 
 const ASSIGNABLE = ["SENCO", "TA", "TEACHER", "SCHOOL_ADMIN", "HEADTEACHER"] as const;
-const SELECT = { id: true, name: true, email: true, role: true, accessExpiresAt: true, accessRevokedAt: true, passwordSetRequired: true, restrictedSections: true } as const;
+const SELECT = { id: true, name: true, email: true, role: true, accessExpiresAt: true, accessRevokedAt: true, passwordSetRequired: true, restrictedSections: true, mfaEnabled: true, mfaSecret: true } as const;
+
+/** Never send the MFA secret to the browser: only whether set-up is still outstanding. */
+function publicPerson({ mfaEnabled, mfaSecret, ...rest }: { mfaEnabled: boolean; mfaSecret: string | null } & Record<string, unknown>) {
+  return { ...rest, mfaSetupPending: needsMfaEnrolment({ mfaEnabled, mfaSecret }) };
+}
 
 /**
  * School staff, plus outside professionals linked to this school (invited by it, or assigned to one
@@ -41,7 +46,7 @@ export async function GET() {
     orderBy: [{ role: "asc" }, { name: "asc" }],
   });
 
-  return NextResponse.json({ staff, professionals });
+  return NextResponse.json({ staff: staff.map(publicPerson), professionals: professionals.map(publicPerson) });
 }
 
 const cell = (o: Record<string, unknown>, ...keys: string[]) => {

@@ -30,7 +30,10 @@ export async function importPlan(params: {
   const pupil = await prisma.pupil.findUnique({ where: { id: params.pupilId } });
   if (!pupil) throw Object.assign(new Error("NOT_FOUND"), { code: "NOT_FOUND" });
   const scan = await scanUpload(params.bytes);
-  if (!scan.clean) throw Object.assign(new Error("MALWARE"), { code: "MALWARE" });
+  if (!scan.clean) {
+    const code = scan.verdict === "infected" ? "MALWARE" : "SCANNER_UNAVAILABLE";
+    throw Object.assign(new Error(code), { code });
+  }
 
   // Read the actual uploaded document before storing anything.
   const extracted = params.extracted || (await extractPlanFromFile(params.filename, params.bytes));

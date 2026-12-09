@@ -188,7 +188,7 @@ These are the things I could not decide or build without someone else.
 1. **Database and hosting.** Where will this run (provider, UK region), and can we get a staging Postgres? It has been tested on a local Postgres (all checks pass), but not yet on the real hosting.
 2. **Email or SMS provider.** Which service sends invites, alerts and review reminders (for example Microsoft 365, SendGrid, GOV.UK Notify)? Everything is already queued in an email outbox; connecting a provider is one small adapter. Until then, links are shown on screen and alerts are in-app.
 3. **GitHub.** Who owns the repository, which branch should this work go to, and can it be made private? (Making it private is something only the owner can do.)
-4. **File storage and virus scanning.** Files go to local disk today. Scanning supports a ClamAV daemon; production refuses every upload until a scanner is configured. Which UK object storage and scanner should be used?
+4. **File storage and virus scanning.** Files go to local disk today. Scanning with ClamAV is built and proven against a real ClamAV daemon (clean files pass, the EICAR test file is blocked); production refuses every upload until a scanner is configured. How to run it on each kind of hosting is in `runbooks/virus-scanning.md`. Which UK object storage should be used, and is ClamAV acceptable as the scanner?
 5. **Single sign-on.** Are Microsoft Entra or Google sign-in wanted for staff? If so, we need app registrations from each school or LA.
 
 **Product decisions**
