@@ -5,6 +5,8 @@
  * single-row relations by their `<name>Id` foreign key (see RELATION_MODEL).
  */
 const RELATION_MODEL: Record<string, string> = { parentUser: "user", homeSchool: "organisation" };
+/** One-to-many includes: relation name -> child model and its foreign key. */
+const HAS_MANY: Record<string, { model: string; fk: string }> = { contributions: { model: "reviewContribution", fk: "reviewPackId" } };
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
 
@@ -84,6 +86,11 @@ function withIncludes(row: Row, include: Record<string, unknown> | undefined, lo
   if (!include) return row;
   const out: Row = { ...row };
   for (const key of Object.keys(include)) {
+    const many = HAS_MANY[key];
+    if (many) {
+      out[key] = lookup(many.model).filter((r) => r[many.fk] === row.id);
+      continue;
+    }
     const fk = row[`${key}Id`];
     const model = RELATION_MODEL[key] ?? key;
     out[key] = lookup(model).find((r) => r.id === fk) ?? null;
@@ -95,13 +102,14 @@ function makeModel(rows: Row[], lookup: Lookup) {
   const find = (where?: Where) => rows.find((r) => matches(r, where)) ?? null;
   return {
     rows,
-    async findUnique(args: { where: Where }) {
-      return find(args.where);
+    async findUnique(args: { where: Where; include?: Record<string, unknown> }) {
+      const r = find(args.where);
+      return r && withIncludes(r, args.include, lookup);
     },
-    async findUniqueOrThrow(args: { where: Where }) {
+    async findUniqueOrThrow(args: { where: Where; include?: Record<string, unknown> }) {
       const r = find(args.where);
       if (!r) throw Object.assign(new Error("No record found"), { code: "P2025" });
-      return r;
+      return withIncludes(r, args.include, lookup);
     },
     async findFirst(args: { where?: Where; orderBy?: Record<string, "asc" | "desc"> } = {}) {
       let list = rows.filter((r) => matches(r, args.where));

@@ -525,19 +525,28 @@ model ReviewPack {
   laDecisionBy       DateTime?
   decisionLetterDate DateTime?
   appealDeadline     DateTime?
+  /// Review postponed (I7): new date and why.
+  postponedFrom      DateTime?
+  postponedReason    String?
+  createdById        String?
   createdAt          DateTime             @default(now())
   contributions      ReviewContribution[]
 }
 
 model ReviewContribution {
-  id           String     @id @default(cuid())
-  reviewPackId String
-  reviewPack   ReviewPack @relation(fields: [reviewPackId], references: [id])
-  contributor  String
-  dueDate      DateTime?
-  receivedAt   DateTime?
-  status       String     @default("OUTSTANDING")
-  body         String?
+  id                String     @id @default(cuid())
+  reviewPackId      String
+  reviewPack        ReviewPack @relation(fields: [reviewPackId], references: [id])
+  contributor       String
+  dueDate           DateTime?
+  receivedAt        DateTime?
+  status            String     @default("OUTSTANDING")
+  body              String?
+  /// PARENT, PUPIL, SCHOOL or PROFESSIONAL.
+  kind              String     @default("PROFESSIONAL")
+  /// The account invited to write it (a linked parent or a professional), if they have one.
+  contributorUserId String?
+  submittedById     String?
 }
 
 model Concern {

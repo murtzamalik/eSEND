@@ -19,6 +19,7 @@ import { AboutMe } from "@/components/pupils/AboutMe";
 import { ProvisionSetup, type SetupItem } from "@/components/pupils/ProvisionSetup";
 import { OutcomeMeasures } from "@/components/pupils/OutcomeMeasures";
 import { ConcernsPanel } from "@/components/pupils/ConcernsPanel";
+import { ReviewsPanel, type ContributorOption } from "@/components/pupils/ReviewsPanel";
 import { deliverySetupPrompts, scheduleDiffersFromPlan } from "@/lib/setup-prompts";
 import { CONCERN_LABELS, CONCERN_TYPES, mayRaise } from "@/lib/concerns";
 import type { ExtractedPlan } from "@/lib/ehcp-extract";
@@ -81,6 +82,20 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
     where: { pupilId: id, status: "NO_RECORD", endsAt: { lt: new Date() } },
   });
   const isStaff = !family && !["LA_USER", "LA_ADMIN"].includes(user.role);
+  const leadsReview = ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN"].includes(user.role) && user.organisationId === pupil.tenantId;
+  let contributorOptions: ContributorOption[] = [];
+  if (leadsReview) {
+    const [parents, assigned] = await Promise.all([
+      prisma.parentPupilLink.findMany({ where: { pupilId: id }, include: { parentUser: true } }),
+      prisma.pupilAssignment.findMany({ where: { pupilId: id, active: true }, include: { user: true } }),
+    ]);
+    contributorOptions = [
+      ...parents.filter((l) => !l.parentUser.accessRevokedAt).map((l) => ({ userId: l.parentUserId, name: l.parentUser.name, kind: "PARENT" })),
+      ...assigned
+        .filter((a) => !a.user.accessRevokedAt)
+        .map((a) => ({ userId: a.userId, name: a.user.name, kind: a.user.organisationId === pupil.tenantId && !["HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER"].includes(a.user.role) ? "SCHOOL" : "PROFESSIONAL" })),
+    ];
+  }
   const gapList = isStaff
     ? await prisma.expectedSession.findMany({
         where: { pupilId: id, status: "NO_RECORD", endsAt: { lt: new Date() } },
@@ -219,6 +234,8 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         }
         canEscalate={["SENCO", "HEADTEACHER", "DPO", "SCHOOL_ADMIN"].includes(user.role) && user.organisationId === pupil.tenantId}
       />
+
+      <ReviewsPanel pupilId={id} contributorOptions={contributorOptions} />
 
       {showActions && (
         <PupilActions

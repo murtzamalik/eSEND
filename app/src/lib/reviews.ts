@@ -1,7 +1,12 @@
 import { addDays, addWeeks } from "date-fns";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
+import { reasonLabel } from "./delivery-reasons";
 
-/** Statutory defaults — configurable settings in production (LAW-01). */
+/**
+ * Default review timescales. These are placeholders until the statutory settings are agreed (I4, Q13):
+ * the app shows them as dates to plan around, never as a finding that a duty was breached.
+ */
 export function computeStatutoryDates(meetingDate: Date) {
   return {
     circulateBy: addWeeks(meetingDate, -2),
@@ -10,67 +15,99 @@ export function computeStatutoryDates(meetingDate: Date) {
   };
 }
 
+/** Shown as neutral information beside the decision letter date (I6); not legal advice. */
 export function computeAppealDeadline(decisionLetterDate: Date) {
-  return addDays(decisionLetterDate, 60); // neutral info; not legal advice
+  return addDays(decisionLetterDate, 60);
 }
 
-export async function createReviewPack(params: {
-  pupilId: string;
-  tenantId: string;
-  meetingDate: Date;
-}) {
-  const dates = computeStatutoryDates(params.meetingDate);
-  const pack = await prisma.reviewPack.create({
+export async function createReviewPack(params: { pupilId: string; tenantId: string; meetingDate: Date; createdById?: string }) {
+  return prisma.reviewPack.create({
     data: {
       pupilId: params.pupilId,
       tenantId: params.tenantId,
       meetingDate: params.meetingDate,
-      ...dates,
+      ...computeStatutoryDates(params.meetingDate),
       status: "DRAFT",
+      createdById: params.createdById,
     },
   });
-  return pack;
 }
 
+const PUBLISHED = ["APPROVED", "AUTO_PUBLISHED"] as const;
+
+/**
+ * Assemble the pack from approved records only (I1): current plan provision with delivery against it,
+ * outcomes with their latest approved rating, approved notes for the meeting, About Me, and contributions.
+ */
+export async function assemblePack(pupilId: string, since?: Date) {
+  const plan = await prisma.ehcpVersion.findFirst({ where: { pupilId, status: "CURRENT" } });
+  const [pupil, provisions, outcomes, deliveries, observations, about] = await Promise.all([
+    prisma.pupil.findUniqueOrThrow({ where: { id: pupilId } }),
+    plan ? prisma.provisionItem.findMany({ where: { pupilId, planVersionId: plan.id } }) : [],
+    plan ? prisma.outcome.findMany({ where: { pupilId, planVersionId: plan.id } }) : [],
+    prisma.deliveryRecord.findMany({ where: { pupilId, approvalStatus: { in: [...PUBLISHED] }, ...(since ? { occurredAt: { gte: since } } : {}) } }),
+    prisma.observation.findMany({ where: { pupilId, approvalStatus: "APPROVED", audience: { in: ["PARENT", "LA", "STAFF"] } } }),
+    prisma.aboutMeProfile.findUnique({ where: { pupilId } }),
+  ]);
+  const ratings = outcomes.length
+    ? await prisma.outcomeRating.findMany({ where: { outcomeId: { in: outcomes.map((o) => o.id) }, status: "APPROVED" } })
+    : [];
+  const gaps = await prisma.expectedSession.count({ where: { pupilId, status: "NO_RECORD", endsAt: { lt: new Date() } } });
+
+  return {
+    pupil: { name: pupil.preferredName || pupil.legalName, yearGroup: pupil.yearGroup ?? null },
+    plan: plan ? { version: plan.versionNumber, issueDate: plan.issueDate } : null,
+    aboutMe: about?.body ?? null,
+    provision: provisions.map((p) => {
+      const mine = deliveries.filter((d) => d.provisionItemId === p.id);
+      const notDelivered = mine.filter((d) => d.status !== "DELIVERED");
+      return {
+        ref: p.itemRef,
+        wording: p.wordingAsIssued,
+        frequency: p.frequencyText,
+        schoolOnly: p.isSchoolOnly,
+        delivered: mine.filter((d) => d.status === "DELIVERED").length,
+        notDelivered: notDelivered.length,
+        reasons: [...new Set(notDelivered.map((d) => reasonLabel(d.reason)).filter(Boolean))],
+      };
+    }),
+    outcomes: outcomes.map((o) => {
+      const latest = ratings.filter((r) => r.outcomeId === o.id).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+      return { ref: o.itemRef, wording: o.wording, baseline: o.baseline, target: o.target, latestRating: latest?.rating ?? null, evidence: latest?.evidenceRef ?? null };
+    }),
+    observations: observations
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, 30)
+      .map((o) => ({ at: o.createdAt, body: o.body })),
+    unrecordedSessions: gaps,
+  };
+}
+
+/** Freeze the pack when it is circulated (I3): everyone then works from the same snapshot. */
 export async function freezePack(packId: string) {
-  const pack = await prisma.reviewPack.findUniqueOrThrow({
-    where: { id: packId },
-    include: { contributions: true, pupil: true },
-  });
-  const provisions = await prisma.provisionItem.findMany({
-    where: { pupilId: pack.pupilId },
-  });
-  const gaps = await prisma.expectedSession.findMany({
-    where: { pupilId: pack.pupilId, status: "NO_RECORD" },
-  });
-  const deliveries = await prisma.deliveryRecord.findMany({
-    where: { pupilId: pack.pupilId, approvalStatus: { in: ["APPROVED", "AUTO_PUBLISHED"] } },
-  });
+  const pack = await prisma.reviewPack.findUniqueOrThrow({ where: { id: packId }, include: { contributions: true } });
+  if (pack.status === "FROZEN") return pack;
+  const since = addWeeks(pack.meetingDate ?? new Date(), -52);
   const snapshot = {
-    pupil: pack.pupil.legalName,
+    ...(await assemblePack(pack.pupilId, since)),
     meetingDate: pack.meetingDate,
-    contributions: pack.contributions,
-    provisions: provisions.map((p) => ({ ref: p.itemRef, wording: p.wordingAsIssued })),
-    gaps: gaps.length,
-    deliveries: deliveries.length,
+    contributions: pack.contributions
+      .filter((c) => c.status === "RECEIVED")
+      .map((c) => ({ from: c.contributor, kind: c.kind, receivedAt: c.receivedAt, body: c.body })),
+    outstanding: pack.contributions.filter((c) => c.status !== "RECEIVED").map((c) => c.contributor),
     frozenAt: new Date().toISOString(),
-    label: "Review pack snapshot — school record linked to plan version",
+    label: "Review pack: school record, built from approved entries. It does not change the EHCP.",
   };
   return prisma.reviewPack.update({
     where: { id: packId },
-    data: { status: "FROZEN", frozenAt: new Date(), snapshotJson: snapshot },
+    data: { status: "FROZEN", frozenAt: new Date(), snapshotJson: snapshot as unknown as Prisma.InputJsonValue },
   });
 }
 
-export async function refreshContributionStatuses(packId: string) {
-  const now = new Date();
-  const items = await prisma.reviewContribution.findMany({ where: { reviewPackId: packId } });
-  for (const c of items) {
-    if (c.status === "OUTSTANDING" && c.dueDate && c.dueDate < now) {
-      await prisma.reviewContribution.update({
-        where: { id: c.id },
-        data: { status: "OVERDUE" },
-      });
-    }
-  }
+/** Mark contributions past their deadline as overdue (I7). */
+export async function refreshContributionStatuses(packId: string, now = new Date()) {
+  await prisma.reviewContribution.updateMany({
+    where: { reviewPackId: packId, status: "OUTSTANDING", dueDate: { lt: now } },
+    data: { status: "OVERDUE" },
+  });
 }

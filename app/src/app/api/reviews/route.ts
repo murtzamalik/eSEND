@@ -1,44 +1,133 @@
 import { NextResponse } from "next/server";
-import { getSessionUser } from "@/lib/auth";
-import { createReviewPack, freezePack, refreshContributionStatuses } from "@/lib/reviews";
+import { getSessionUser, type SessionUser } from "@/lib/auth";
+import { computeAppealDeadline, computeStatutoryDates, createReviewPack, freezePack, refreshContributionStatuses } from "@/lib/reviews";
 import { prisma } from "@/lib/db";
-import { requirePupilAccess, requireReviewPackAccess, withAuthz } from "@/lib/authz";
+import { AuthzError, PROFESSIONAL_ROLES, requirePupilAccess, requireReviewPackAccess, withAuthz } from "@/lib/authz";
+import { isParentPool } from "@/lib/rbac";
+import { writeAudit } from "@/lib/audit";
+import { cleanText } from "@/lib/input";
 
 const REVIEW_ROLES = ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN"];
+const KINDS = ["PARENT", "PUPIL", "SCHOOL", "PROFESSIONAL"];
 
+function date(v: unknown, field: string) {
+  const d = typeof v === "string" && v ? new Date(v) : null;
+  if (!d || Number.isNaN(d.getTime())) throw new AuthzError(`INVALID_${field}`, 400);
+  return d;
+}
+
+/** A contributor slot; an account, if named, must be a parent of this pupil or someone who works with them. */
+async function contributorData(user: SessionUser, pupilId: string, c: Record<string, unknown>) {
+  const name = cleanText(c.name, 120);
+  if (!name) throw new AuthzError("CONTRIBUTOR_NAME_REQUIRED", 400);
+  const kind = KINDS.includes(String(c.kind)) ? String(c.kind) : "PROFESSIONAL";
+  let contributorUserId: string | undefined;
+  if (c.userId) {
+    const id = String(c.userId);
+    const link = await prisma.parentPupilLink.findFirst({ where: { pupilId, parentUserId: id } });
+    const assigned = await prisma.pupilAssignment.findFirst({ where: { pupilId, userId: id, active: true } });
+    const colleague = await prisma.user.findFirst({ where: { id, organisationId: user.organisationId ?? "__none__" } });
+    if (!link && !assigned && !colleague) throw new AuthzError("INVALID_CONTRIBUTOR", 400);
+    contributorUserId = id;
+  }
+  return { contributor: name, kind, status: "OUTSTANDING", contributorUserId, dueDate: c.dueDate ? date(c.dueDate, "DUE_DATE") : null };
+}
+
+/** Review packs for a pupil (?pupilId=). Families and professionals see the packs they are asked to contribute to. */
+export async function GET(req: Request) {
+  const user = await getSessionUser();
+  if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
+  return withAuthz(async () => {
+    const pupil = await requirePupilAccess(user, new URL(req.url).searchParams.get("pupilId") || "", "read");
+    const packs = await prisma.reviewPack.findMany({ where: { pupilId: pupil.id }, include: { contributions: true } });
+    for (const p of packs) await refreshContributionStatuses(p.id);
+    const fresh = await prisma.reviewPack.findMany({ where: { pupilId: pupil.id }, include: { contributions: true } });
+    const lead = REVIEW_ROLES.includes(user.role) && user.organisationId === pupil.tenantId;
+    const visible = lead
+      ? fresh
+      : fresh
+          .filter((p) => p.contributions.some((c) => c.contributorUserId === user.id))
+          .map((p) => ({
+            ...p,
+            snapshotJson: isParentPool(user.role) || PROFESSIONAL_ROLES.includes(user.role) ? null : p.snapshotJson,
+            contributions: p.contributions.filter((c) => c.contributorUserId === user.id),
+          }));
+    visible.sort((a, b) => (b.meetingDate?.getTime() ?? 0) - (a.meetingDate?.getTime() ?? 0));
+    return NextResponse.json({ packs: visible, lead });
+  });
+}
+
+/**
+ * action: "create" { pupilId, meetingDate, contributors[] } (I1, I2) | "addContributor" { packId, contributor }
+ * | "freeze" { packId } (I3) | "postpone" { packId, meetingDate, reason } (I7) | "decisionLetter" { packId, date } (I6)
+ * | "receive" { contributionId, body } (SENCo records a contribution received another way).
+ */
 export async function POST(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
   if (!REVIEW_ROLES.includes(user.role)) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   return withAuthz(async () => {
     const body = await req.json().catch(() => ({}));
-    if (body.freezeId) {
-      await requireReviewPackAccess(user, body.freezeId, "home");
-      const pack = await freezePack(body.freezeId);
+    const action = body.action ?? (body.freezeId ? "freeze" : body.refreshId ? "refresh" : "create");
+    const audit = (tenantId: string, entityId: string, what: string, after?: unknown) =>
+      writeAudit({ tenantId, actorId: user.id, actorRole: user.role, action: what, entityType: "ReviewPack", entityId, after });
+
+    if (action === "create") {
+      const pupil = await requirePupilAccess(user, body.pupilId, "home");
+      const meetingDate = date(body.meetingDate, "MEETING_DATE");
+      const slots = Array.isArray(body.contributors) ? await Promise.all(body.contributors.map((c: Record<string, unknown>) => contributorData(user, pupil.id, c ?? {}))) : [];
+      const pack = await createReviewPack({ pupilId: pupil.id, tenantId: pupil.tenantId, meetingDate, createdById: user.id });
+      for (const s of slots) await prisma.reviewContribution.create({ data: { reviewPackId: pack.id, ...s } });
+      await audit(pupil.tenantId, pack.id, "REVIEW_CREATED", { meetingDate, contributors: slots.length });
       return NextResponse.json({ pack });
     }
-    if (body.refreshId) {
-      await requireReviewPackAccess(user, body.refreshId, "home");
-      await refreshContributionStatuses(body.refreshId);
+
+    if (action === "receive") {
+      const c = await prisma.reviewContribution.findUnique({ where: { id: String(body.contributionId || "") } });
+      if (!c) throw new AuthzError("NOT_FOUND", 404);
+      const { pack } = await requireReviewPackAccess(user, c.reviewPackId, "home");
+      if (pack.status === "FROZEN") throw new AuthzError("PACK_FROZEN", 409);
+      const text = cleanText(body.body, 20_000);
+      if (!text) throw new AuthzError("BODY_REQUIRED", 400);
+      await prisma.reviewContribution.update({ where: { id: c.id }, data: { body: text, status: "RECEIVED", receivedAt: new Date(), submittedById: user.id } });
       return NextResponse.json({ ok: true });
     }
-    const pupil = await requirePupilAccess(user, body.pupilId, "home");
-    const pack = await createReviewPack({
-      pupilId: pupil.id,
-      tenantId: pupil.tenantId,
-      meetingDate: new Date(body.meetingDate),
-    });
-    if (Array.isArray(body.contributors)) {
-      for (const c of body.contributors) {
-        await prisma.reviewContribution.create({
-          data: {
-            reviewPackId: pack.id,
-            contributor: String(c?.name || ""),
-            dueDate: c?.dueDate ? new Date(c.dueDate) : null,
-          },
+
+    const packId = String(body.packId ?? body.freezeId ?? body.refreshId ?? "");
+    const { pack, pupil } = await requireReviewPackAccess(user, packId, "home");
+    switch (action) {
+      case "refresh":
+        await refreshContributionStatuses(pack.id);
+        return NextResponse.json({ ok: true });
+      case "freeze": {
+        const frozen = await freezePack(pack.id);
+        await audit(pupil.tenantId, pack.id, "REVIEW_FROZEN");
+        return NextResponse.json({ pack: frozen });
+      }
+      case "addContributor": {
+        if (pack.status === "FROZEN") throw new AuthzError("PACK_FROZEN", 409);
+        const slot = await contributorData(user, pupil.id, body.contributor ?? {});
+        const c = await prisma.reviewContribution.create({ data: { reviewPackId: pack.id, ...slot } });
+        return NextResponse.json({ contribution: c });
+      }
+      case "postpone": {
+        const meetingDate = date(body.meetingDate, "MEETING_DATE");
+        const reason = cleanText(body.reason, 500);
+        if (!reason) throw new AuthzError("REASON_REQUIRED", 400);
+        const updated = await prisma.reviewPack.update({
+          where: { id: pack.id },
+          data: { meetingDate, ...computeStatutoryDates(meetingDate), postponedFrom: pack.postponedFrom ?? pack.meetingDate, postponedReason: reason },
         });
+        await audit(pupil.tenantId, pack.id, "REVIEW_POSTPONED", { from: pack.meetingDate, to: meetingDate, reason });
+        return NextResponse.json({ pack: updated });
+      }
+      case "decisionLetter": {
+        const d = date(body.date, "DATE");
+        const updated = await prisma.reviewPack.update({ where: { id: pack.id }, data: { decisionLetterDate: d, appealDeadline: computeAppealDeadline(d) } });
+        await audit(pupil.tenantId, pack.id, "DECISION_LETTER_RECORDED", { date: d });
+        return NextResponse.json({ pack: updated });
       }
     }
-    return NextResponse.json({ pack });
+    throw new AuthzError("INVALID_ACTION", 400);
   });
 }
