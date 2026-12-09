@@ -13,12 +13,16 @@ export async function storeOriginal(params: {
   const key = path.join(params.tenantId, params.pupilId, `${Date.now()}-${params.filename}`);
   const full = path.join(root, key);
   await mkdir(path.dirname(full), { recursive: true });
-  await writeFile(full, params.bytes);
+  // Write-once: never overwrite an existing original (B3).
+  await writeFile(full, params.bytes, { flag: "wx" });
   return { key, checksumSha256: sha256(params.bytes) };
 }
 
 export async function readStored(key: string) {
-  return readFile(path.join(root, key));
+  const base = path.resolve(root);
+  const full = path.resolve(base, key);
+  if (!full.startsWith(base + path.sep)) throw new Error("INVALID_STORAGE_KEY");
+  return readFile(full);
 }
 
 /** Hook for malware scanning — replace with ClamAV/S3 scanner in production. */

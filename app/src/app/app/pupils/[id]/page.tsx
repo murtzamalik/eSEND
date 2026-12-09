@@ -11,6 +11,7 @@ import { PupilIdentityCard } from "@/components/pupils/PupilIdentity";
 import { PupilAccessPanel } from "@/components/pupils/PupilAccessPanel";
 import { Badge, Card, Stat } from "@/components/ui/primitives";
 import { PupilActions } from "./ui";
+import { PlanVersions } from "@/components/pupils/PlanVersions";
 import type { ExtractedPlan } from "@/lib/ehcp-extract";
 /* Callers: /app/pupils/[id]. APIs: access panel → /api/pupils/:id/access. User: TA/Teacher visibility + per-pupil parents. */
 
@@ -61,6 +62,12 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
   const provisions = currentPlan
     ? await prisma.provisionItem.findMany({ where: { pupilId: id, planVersionId: currentPlan.id } })
     : [];
+  const family = user.role === "PARENT" || user.role === "PUPIL";
+  const headerPlan = family ? currentPlan : plan;
+  const versions = await prisma.ehcpVersion.findMany({
+    where: { pupilId: id, ...(family ? { status: "CURRENT" as const } : {}) },
+    orderBy: { versionNumber: "desc" },
+  });
   const gaps = await prisma.expectedSession.count({
     where: { pupilId: id, status: "NO_RECORD", endsAt: { lt: new Date() } },
   });
@@ -82,12 +89,25 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
           <span>{pupil.yearGroup || "Year unset"}</span>
           {pupil.tutorGroup && <span>· Class {pupil.tutorGroup}</span>}
           <span>·</span>
-          <span>Plan {plan ? `v${plan.versionNumber}` : "none"}</span>
-          {plan && <Badge tone="info">{plan.status}</Badge>}
+          <span>Plan {headerPlan ? `v${headerPlan.versionNumber}` : "none"}</span>
+          {headerPlan && <Badge tone="info">{headerPlan.status}</Badge>}
         </p>
       </div>
 
       <PupilIdentityCard pupil={pupil} />
+
+      <PlanVersions
+        versions={versions.map((v) => ({
+          id: v.id,
+          versionNumber: v.versionNumber,
+          status: v.status,
+          issueDate: v.issueDate?.toISOString() ?? null,
+          effectiveDate: v.effectiveDate?.toISOString() ?? null,
+          reasonForChange: v.reasonForChange,
+          differsFromOriginal: v.differsFromOriginal,
+          hasOriginal: Boolean(v.originalFileKey),
+        }))}
+      />
 
       <PupilAccessPanel pupilId={id} canManage={manageAccess} />
 
