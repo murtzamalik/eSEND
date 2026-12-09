@@ -8,8 +8,17 @@ import bcrypt from "bcryptjs";
  */
 const prisma = new PrismaClient();
 
+/** Demo accounts share one known password, so never seed a production database by accident. */
+const DEMO_PASSWORD = process.env.SEED_DEMO_PASSWORD || "Password123!";
+
 async function main() {
+  if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED !== "true") {
+    throw new Error(
+      "Refusing to seed demo accounts with NODE_ENV=production. Set ALLOW_DEMO_SEED=true only for a throwaway demo database."
+    );
+  }
   await prisma.auditEvent.deleteMany();
+  await prisma.passwordSetToken.deleteMany();
   await prisma.session.deleteMany();
   await prisma.deliveryRecord.deleteMany();
   await prisma.expectedSession.deleteMany();
@@ -23,14 +32,14 @@ async function main() {
   await prisma.user.deleteMany();
   await prisma.organisation.deleteMany();
 
-  const school = await prisma.organisation.create({
-    data: { name: "Anytown Example Primary", type: "SCHOOL" },
-  });
   const la = await prisma.organisation.create({
     data: { name: "Anytown Council", type: "LA" },
   });
+  const school = await prisma.organisation.create({
+    data: { name: "Anytown Example Primary", type: "SCHOOL", laId: la.id },
+  });
 
-  const passwordHash = await bcrypt.hash("Password123!", 12);
+  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 12);
 
   const users: Array<{ email: string; name: string; role: Role; organisationId: string; mfa?: boolean }> = [
     { email: "senco@school.test", name: "Sam SENCo", role: "SENCO", organisationId: school.id, mfa: true },
@@ -56,7 +65,8 @@ async function main() {
         organisationId: u.organisationId,
         passwordHash,
         mfaEnabled: Boolean(u.mfa),
-        mfaSecret: u.mfa ? "totp-dev-000000" : null,
+        // No shared MFA code: each MFA user enrols an authenticator app on first sign-in.
+        mfaSecret: null,
         identityPool: u.role === "PARENT" ? "parent_external" : "professional",
       },
     });

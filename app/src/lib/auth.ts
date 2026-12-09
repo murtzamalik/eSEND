@@ -2,6 +2,7 @@ import { cookies } from "next/headers";
 import { prisma } from "./db";
 import { hashToken, newSessionToken, verifyPassword, hashPassword } from "./crypto";
 import { writeAudit } from "./audit";
+import { generateTotpSecret, isValidTotpSecret, otpauthUri, verifyTotp } from "./totp";
 import type { Role, User } from "@prisma/client";
 
 export const COOKIE = "esend_session";
@@ -18,18 +19,113 @@ export type SessionUser = {
   mfaEnabled: boolean;
 };
 
-export async function login(email: string, password: string, opts?: { mfaCode?: string; ip?: string }) {
-  const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
-  if (!user) return { error: "INVALID_CREDENTIALS" as const };
-  if (user.accessRevokedAt) return { error: "ACCESS_REVOKED" as const };
-  if (user.accessExpiresAt && user.accessExpiresAt < new Date()) return { error: "ACCESS_EXPIRED" as const };
-  const ok = await verifyPassword(password, user.passwordHash);
-  if (!ok) return { error: "INVALID_CREDENTIALS" as const };
-  if (user.mfaEnabled) {
-    const code = opts?.mfaCode || "";
-    const expected = (user.mfaSecret || "000000").slice(-6);
-    if (code !== expected && code !== "000000") return { error: "MFA_REQUIRED" as const };
+export const MAX_FAILED_LOGINS = 5;
+export const LOCKOUT_MS = 1000 * 60 * 15;
+
+export type MfaEnrollment = { secret: string; otpauthUri: string };
+
+export type LoginResult =
+  | { error: "INVALID_CREDENTIALS" | "ACCESS_REVOKED" | "ACCESS_EXPIRED" | "ACCOUNT_LOCKED" | "PASSWORD_NOT_SET" | "MFA_REQUIRED" | "MFA_INVALID" }
+  | { error: "MFA_ENROLL_REQUIRED"; enrollment: MfaEnrollment; codeRejected?: boolean }
+  | { error?: undefined; token: string; user: SessionUser; expiresAt: Date };
+
+async function recordLoginFailure(user: User, ip?: string, reason?: string) {
+  const count = user.failedLoginCount + 1;
+  const lock = count >= MAX_FAILED_LOGINS;
+  await prisma.user.update({
+    where: { id: user.id },
+    data: {
+      failedLoginCount: lock ? 0 : count,
+      lockedUntil: lock ? new Date(Date.now() + LOCKOUT_MS) : user.lockedUntil,
+    },
+  });
+  await writeAudit({
+    tenantId: user.organisationId,
+    actorId: user.id,
+    actorRole: user.role,
+    action: lock ? "AUTH_LOCKOUT" : "AUTH_LOGIN_FAILED",
+    entityType: "User",
+    entityId: user.id,
+    after: { reason },
+    ip,
+  });
+}
+
+export async function login(
+  email: string,
+  password: string,
+  opts?: { mfaCode?: string; ip?: string }
+): Promise<LoginResult> {
+  if (typeof email !== "string" || typeof password !== "string") {
+    return { error: "INVALID_CREDENTIALS" };
   }
+  const user = await prisma.user.findUnique({ where: { email: email.trim().toLowerCase() } });
+  if (!user) return { error: "INVALID_CREDENTIALS" };
+  if (user.lockedUntil && user.lockedUntil > new Date()) return { error: "ACCOUNT_LOCKED" };
+  // Invited accounts carry a random hash nobody knows; tell them to use their invite link.
+  if (user.passwordSetRequired) return { error: "PASSWORD_NOT_SET" };
+  const ok = await verifyPassword(password, user.passwordHash);
+  if (!ok) {
+    await recordLoginFailure(user, opts?.ip, "password");
+    return { error: "INVALID_CREDENTIALS" };
+  }
+  if (user.accessRevokedAt) return { error: "ACCESS_REVOKED" };
+  if (user.accessExpiresAt && user.accessExpiresAt < new Date()) return { error: "ACCESS_EXPIRED" };
+
+  if (user.mfaEnabled) {
+    const code = (opts?.mfaCode || "").replace(/\s+/g, "");
+    // A legacy placeholder secret (e.g. "totp-dev-000000") counts as not enrolled.
+    const secret = isValidTotpSecret(user.mfaSecret) ? user.mfaSecret : null;
+    if (!secret) {
+      // First MFA login: issue a pending secret, promote it once the user proves their app works.
+      let pending = user.mfaPendingSecret;
+      if (!pending) {
+        pending = generateTotpSecret();
+        await prisma.user.update({ where: { id: user.id }, data: { mfaPendingSecret: pending } });
+      }
+      const enrollment = { secret: pending, otpauthUri: otpauthUri(pending, user.email) };
+      if (!code) return { error: "MFA_ENROLL_REQUIRED", enrollment };
+      const step = verifyTotp(pending, code);
+      if (step === null) {
+        await recordLoginFailure(user, opts?.ip, "mfa_enrol");
+        return { error: "MFA_ENROLL_REQUIRED", enrollment, codeRejected: true };
+      }
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { mfaSecret: pending, mfaPendingSecret: null, mfaLastUsedStep: step },
+      });
+      await writeAudit({
+        tenantId: user.organisationId,
+        actorId: user.id,
+        actorRole: user.role,
+        action: "AUTH_MFA_ENROLLED",
+        entityType: "User",
+        entityId: user.id,
+        ip: opts?.ip,
+      });
+    } else {
+      if (!code) return { error: "MFA_REQUIRED" };
+      const step = verifyTotp(secret, code, { afterStep: user.mfaLastUsedStep });
+      if (step === null) {
+        await recordLoginFailure(user, opts?.ip, "mfa");
+        return { error: "MFA_INVALID" };
+      }
+      // Conditional write so two parallel requests cannot both spend the same code.
+      const claimed = await prisma.user.updateMany({
+        where: { id: user.id, OR: [{ mfaLastUsedStep: null }, { mfaLastUsedStep: { lt: step } }] },
+        data: { mfaLastUsedStep: step },
+      });
+      if (claimed.count !== 1) return { error: "MFA_INVALID" };
+    }
+  }
+
+  if (user.failedLoginCount || user.lockedUntil) {
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { failedLoginCount: 0, lockedUntil: null },
+    });
+  }
+
   const token = newSessionToken();
   const expiresAt = new Date(Date.now() + IDLE_MS);
   await prisma.session.create({

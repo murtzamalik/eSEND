@@ -54,7 +54,8 @@ echo "[esend] Applying Prisma schema..."
 cd /app
 npx prisma db push --skip-generate --accept-data-loss
 
-if [ "${SEED_ON_START:-true}" = "true" ]; then
+# Demo seed is opt-in: it creates accounts with a known shared password.
+if [ "${SEED_ON_START:-false}" = "true" ]; then
   COUNT=$(gosu postgres "$PG_BIN/psql" -d "$DB_NAME" -tAc 'SELECT COUNT(*) FROM "User";' 2>/dev/null || echo 0)
   COUNT=$(echo "$COUNT" | tr -d '[:space:]')
   if [ "$COUNT" = "0" ] || [ -z "$COUNT" ]; then

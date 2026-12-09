@@ -4,7 +4,8 @@ import { useEffect, useState } from "react";
 import { Button, Card, Input, Label } from "@/components/ui/primitives";
 
 type Staff = { id: string; name: string; email: string; role: string };
-type ParentLink = { id: string; name: string; email: string };
+type ParentLink = { id: string; name: string; email: string; activated?: boolean };
+type Invite = { email: string; url: string };
 
 /** Callers: pupils/[id]/page.tsx. APIs: GET/PUT /api/pupils/:id/access, GET /api/staff.
  * Schemas: PupilAssignment, ParentPupilLink (parentUserId per pupil — never global).
@@ -15,6 +16,7 @@ export function PupilAccessPanel({ pupilId, canManage }: { pupilId: string; canM
   const [parents, setParents] = useState<ParentLink[]>([]);
   const [parentEmails, setParentEmails] = useState("");
   const [msg, setMsg] = useState("");
+  const [invites, setInvites] = useState<Invite[]>([]);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
@@ -90,8 +92,35 @@ export function PupilAccessPanel({ pupilId, canManage }: { pupilId: string; canM
         return;
       }
       setParents(data.parents || []);
+      setInvites(data.invites || []);
       setParentEmails("");
-      setMsg("Parent linked to this pupil only (not all children)");
+      setMsg(
+        data.invites?.length
+          ? "Parent linked. Send each new parent their invite link below so they can set their own password."
+          : "Parent linked to this pupil only (not all children)"
+      );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function reinvite(parentUserId: string) {
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await fetch(`/api/pupils/${pupilId}/access`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ reinviteParentUserId: parentUserId }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMsg(data.error || "Could not create invite link");
+        return;
+      }
+      setInvites(data.invites || []);
+      setMsg("New invite link created. Any earlier link for this parent no longer works.");
     } finally {
       setBusy(false);
     }
@@ -174,7 +203,22 @@ export function PupilAccessPanel({ pupilId, canManage }: { pupilId: string; canM
                 <span>
                   <span className="font-medium">{p.name}</span>
                   <span className="text-[var(--ink-muted)]"> · {p.email}</span>
+                  {p.activated === false && (
+                    <span className="ml-2 rounded-full bg-amber-100 px-2 py-0.5 text-xs text-amber-900">
+                      invite pending
+                    </span>
+                  )}
                 </span>
+                {canManage && p.activated === false && (
+                  <button
+                    type="button"
+                    className="text-xs font-medium text-[var(--accent)]"
+                    disabled={busy}
+                    onClick={() => void reinvite(p.id)}
+                  >
+                    New invite link
+                  </button>
+                )}
                 {canManage && (
                   <button
                     type="button"
@@ -206,6 +250,22 @@ export function PupilAccessPanel({ pupilId, canManage }: { pupilId: string; canM
           </div>
         )}
       </div>
+
+      {invites.length > 0 && (
+        <div className="space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm">
+          <p className="font-medium text-amber-950">Invite links (valid 7 days, single use)</p>
+          <p className="text-xs text-amber-900">
+            Send each link only to that parent. Anyone with the link can set the account password.
+          </p>
+          <ul className="space-y-1">
+            {invites.map((i) => (
+              <li key={i.email} className="break-all">
+                <span className="font-medium">{i.email}</span>: <code className="text-xs">{i.url}</code>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {msg && <p className="text-sm text-[var(--accent-strong)]">{msg}</p>}
     </Card>

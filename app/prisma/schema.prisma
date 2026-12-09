@@ -79,13 +79,18 @@ enum PupilStatus {
 }
 
 model Organisation {
-  id        String       @id @default(cuid())
+  id        String         @id @default(cuid())
   name      String
   type      OrgType
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  /// For SCHOOL organisations: the local authority (type LA) that LA users act for.
+  /// LA users can only reach pupils whose home school points at their LA.
+  laId      String?
+  la        Organisation?  @relation("SchoolLa", fields: [laId], references: [id])
+  schools   Organisation[] @relation("SchoolLa")
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
   users     User[]
-  pupils    Pupil[]      @relation("HomeSchool")
+  pupils    Pupil[]        @relation("HomeSchool")
   settings  OrgSetting[]
 }
 
@@ -102,28 +107,53 @@ model OrgSetting {
 }
 
 model User {
-  id             String        @id @default(cuid())
-  email          String        @unique
-  name           String
-  passwordHash   String
-  role           Role
-  organisationId String?
-  organisation   Organisation? @relation(fields: [organisationId], references: [id])
-  mfaEnabled     Boolean       @default(false)
-  mfaSecret      String?
-  accessRevokedAt DateTime?
-  accessExpiresAt DateTime?
-  identityPool   String        @default("professional")
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-  sessions       Session[]
-  pupilAssignments PupilAssignment[]
-  parentLinks    ParentPupilLink[] @relation("ParentUser")
-  deliveryRecords DeliveryRecord[]
-  observations   Observation[]
-  comments       Comment[]
-  reports        Report[]
-  auditEvents    AuditEvent[]  @relation("AuditActor")
+  id                  String             @id @default(cuid())
+  email               String             @unique
+  name                String
+  passwordHash        String
+  role                Role
+  organisationId      String?
+  organisation        Organisation?      @relation(fields: [organisationId], references: [id])
+  mfaEnabled          Boolean            @default(false)
+  /// Base32 TOTP secret (RFC 6238). Null until the user completes enrolment.
+  mfaSecret           String?
+  /// Secret generated at first MFA login, promoted to mfaSecret once a valid code is entered.
+  mfaPendingSecret    String?
+  /// Last accepted TOTP time step, so a code cannot be replayed.
+  mfaLastUsedStep     Int?
+  failedLoginCount    Int                @default(0)
+  lockedUntil         DateTime?
+  /// True while the account waits for its owner to set a password via a one-time invite link.
+  passwordSetRequired Boolean            @default(false)
+  accessRevokedAt     DateTime?
+  accessExpiresAt     DateTime?
+  identityPool        String             @default("professional")
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  sessions            Session[]
+  pupilAssignments    PupilAssignment[]
+  parentLinks         ParentPupilLink[]  @relation("ParentUser")
+  deliveryRecords     DeliveryRecord[]
+  observations        Observation[]
+  comments            Comment[]
+  reports             Report[]
+  auditEvents         AuditEvent[]       @relation("AuditActor")
+  passwordSetTokens   PasswordSetToken[]
+}
+
+/// One-time link that lets a user set their own password (parent invites, resets).
+model PasswordSetToken {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash   String    @unique
+  purpose     String    @default("INVITE")
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
 }
 
 model Session {
@@ -138,9 +168,9 @@ model Session {
 }
 
 model Pupil {
-  id               String            @id @default(cuid())
+  id               String             @id @default(cuid())
   tenantId         String
-  homeSchool       Organisation      @relation("HomeSchool", fields: [tenantId], references: [id])
+  homeSchool       Organisation       @relation("HomeSchool", fields: [tenantId], references: [id])
   legalName        String
   preferredName    String?
   dateOfBirth      DateTime
@@ -150,12 +180,12 @@ model Pupil {
   yearGroup        String?
   tutorGroup       String?
   homeLanguage     String?
-  senStatus        String?           // NONE | SEN_SUPPORT | EHCP
+  senStatus        String? // NONE | SEN_SUPPORT | EHCP
   startDate        DateTime?
-  status           PupilStatus       @default(ACTIVE)
+  status           PupilStatus        @default(ACTIVE)
   leftAt           DateTime?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
   assignments      PupilAssignment[]
   parentLinks      ParentPupilLink[]
   dualLinks        DualRegistration[]
@@ -347,29 +377,29 @@ model ExpectedSession {
 }
 
 model DeliveryRecord {
-  id                String          @id @default(cuid())
+  id                String           @id @default(cuid())
   pupilId           String
-  pupil             Pupil           @relation(fields: [pupilId], references: [id])
+  pupil             Pupil            @relation(fields: [pupilId], references: [id])
   provisionItemId   String
-  provisionItem     ProvisionItem   @relation(fields: [provisionItemId], references: [id])
-  expectedSessionId String?         @unique
+  provisionItem     ProvisionItem    @relation(fields: [provisionItemId], references: [id])
+  expectedSessionId String?          @unique
   expectedSession   ExpectedSession? @relation(fields: [expectedSessionId], references: [id])
   tenantId          String
   planVersionId     String
   authorId          String
-  author            User            @relation(fields: [authorId], references: [id])
+  author            User             @relation(fields: [authorId], references: [id])
   authorRole        Role
   status            DeliveryStatus
   reason            String?
   note              String?
   occurredAt        DateTime
   durationMinutes   Int?
-  approvalStatus    ApprovalStatus  @default(SUBMITTED)
-  audience          Audience        @default(STAFF)
-  version           Int             @default(1)
-  lateEntry         Boolean         @default(false)
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  approvalStatus    ApprovalStatus   @default(SUBMITTED)
+  audience          Audience         @default(STAFF)
+  version           Int              @default(1)
+  lateEntry         Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
   history           RecordHistory[]
 }
 
@@ -423,11 +453,11 @@ model Comment {
 }
 
 model Report {
-  id          String          @id @default(cuid())
+  id          String           @id @default(cuid())
   pupilId     String
   tenantId    String
   authorId    String
-  author      User            @relation(fields: [authorId], references: [id])
+  author      User             @relation(fields: [authorId], references: [id])
   authorRole  Role
   frequency   String
   periodStart DateTime
@@ -435,8 +465,8 @@ model Report {
   body        String
   audience    Audience
   wordCount   Int
-  lateEntry   Boolean         @default(false)
-  createdAt   DateTime        @default(now())
+  lateEntry   Boolean          @default(false)
+  createdAt   DateTime         @default(now())
   addenda     ReportAddendum[]
 }
 
@@ -511,21 +541,21 @@ model ReviewContribution {
 }
 
 model Concern {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   pupilId      String
-  pupil        Pupil    @relation(fields: [pupilId], references: [id])
+  pupil        Pupil     @relation(fields: [pupilId], references: [id])
   tenantId     String
   raisedById   String
   targetType   String?
   targetId     String?
   type         String
-  status       String   @default("RAISED")
+  status       String    @default("RAISED")
   body         String
   ackDueAt     DateTime?
   respondDueAt DateTime?
-  escalated    Boolean  @default(false)
-  legalHold    Boolean  @default(false)
-  createdAt    DateTime @default(now())
+  escalated    Boolean   @default(false)
+  legalHold    Boolean   @default(false)
+  createdAt    DateTime  @default(now())
 }
 
 model ConsentRecord {
