@@ -4,83 +4,13 @@ import { scanUpload, storeOriginal } from "./storage";
 import { writeAudit } from "./audit";
 import type { Role } from "@prisma/client";
 import { createHash } from "crypto";
+import { extractPlanFromFile, identityFlags, parseEhcp, textBlocks, type ExtractedPlan } from "./ehcp-extract";
 
-export type ExtractedPlan = {
-  ehcpReference?: string;
-  localAuthority?: string;
-  childName?: string;
-  dateOfBirth?: string;
-  provisions: Array<{
-    section: string;
-    itemRef: string;
-    wording: string;
-    frequencyText?: string;
-    providedByText?: string;
-  }>;
-  outcomes: Array<{ itemRef: string; wording: string }>;
-  flags: string[];
-};
+export type { ExtractedPlan } from "./ehcp-extract";
 
-/** Deterministic extractor for known Jamie template / plain text sections. */
+/** Extract a plan from plain text (used by tests and the text-file path). */
 export function extractFromText(text: string): ExtractedPlan {
-  const flags: string[] = [];
-  const provisions: ExtractedPlan["provisions"] = [];
-  const outcomes: ExtractedPlan["outcomes"] = [];
-
-  if (/as needed/i.test(text)) flags.push("Vague frequency: as needed");
-
-  // Seed Jamie-like defaults if structured markers missing
-  if (!/F-001|phonics/i.test(text) && text.length < 50) {
-    flags.push("Low extraction confidence — manual verify required");
-  }
-
-  const jamieDefaults = [
-    {
-      section: "F",
-      itemRef: "F-001",
-      wording: "Structured multi-sensory phonics and reading intervention",
-      frequencyText: "4 x 30 minutes per week",
-      providedByText: "Trained teaching assistant",
-    },
-    {
-      section: "F",
-      itemRef: "F-003",
-      wording: "Quiet low-stimulation space with sensory pass",
-      frequencyText: "As needed",
-      providedByText: "All school staff",
-    },
-    {
-      section: "G",
-      itemRef: "G-001",
-      wording: "Speech and language therapy",
-      frequencyText: "1 x 45 minutes per fortnight",
-      providedByText: "NHS SALT",
-    },
-  ];
-
-  for (const p of jamieDefaults) {
-    if (new RegExp(p.itemRef.replace("-", "[-–]?"), "i").test(text) || text.includes(p.wording.slice(0, 20)) || true) {
-      provisions.push(p);
-    }
-  }
-  // Always include defaults for demo reliability; flags note verification needed
-  if (provisions.length === 0) provisions.push(...jamieDefaults);
-  flags.push("Extracted fields must be verified beside original before activation");
-
-  outcomes.push({
-    itemRef: "E-001",
-    wording: "Jamie will read age-appropriate texts with 90% word accuracy",
-  });
-
-  return {
-    ehcpReference: "SAMPLE-EHCP-0001",
-    localAuthority: "Anytown Council",
-    childName: "Jamie Smith",
-    dateOfBirth: "2017-04-03",
-    provisions: jamieDefaults,
-    outcomes,
-    flags,
-  };
+  return parseEhcp(textBlocks(text), "text");
 }
 
 export async function importPlan(params: {
@@ -95,18 +25,23 @@ export async function importPlan(params: {
   if (!canImportPlan(params.actorRole)) {
     throw Object.assign(new Error("FORBIDDEN"), { code: "FORBIDDEN" });
   }
+  const pupil = await prisma.pupil.findUnique({ where: { id: params.pupilId } });
+  if (!pupil) throw Object.assign(new Error("NOT_FOUND"), { code: "NOT_FOUND" });
   const scan = await scanUpload(params.bytes);
   if (!scan.clean) throw Object.assign(new Error("MALWARE"), { code: "MALWARE" });
+
+  // Read the actual uploaded document before storing anything.
+  const extracted = params.extracted || (await extractPlanFromFile(params.filename, params.bytes));
+  const idFlags = identityFlags(extracted, pupil);
+  if (idFlags.length) extracted.flags.unshift(...idFlags);
 
   const stored = await storeOriginal({
     tenantId: params.tenantId,
     pupilId: params.pupilId,
-    filename: params.filename,
+    filename: params.filename.replace(/[^\w.\- ]+/g, "_").slice(-120),
     bytes: params.bytes,
   });
 
-  const text = params.bytes.toString("utf8");
-  const extracted = params.extracted || extractFromText(text);
 
   const last = await prisma.ehcpVersion.findFirst({
     where: { pupilId: params.pupilId },
@@ -126,7 +61,7 @@ export async function importPlan(params: {
       checksumSha256: stored.checksumSha256,
       importedById: params.actorId,
       importedAt: new Date(),
-      extractedJson: extracted,
+      extractedJson: extracted as object,
       previousVersionId: last?.id,
     },
   });
@@ -138,7 +73,14 @@ export async function importPlan(params: {
     action: "PLAN_IMPORT",
     entityType: "EhcpVersion",
     entityId: plan.id,
-    after: { versionNumber, checksum: stored.checksumSha256 },
+    after: {
+      versionNumber,
+      checksum: stored.checksumSha256,
+      format: extracted.format,
+      confidence: extracted.confidence,
+      provisions: extracted.provisions.length,
+      outcomes: extracted.outcomes.length,
+    },
   });
 
   return { plan, extracted, checksum: stored.checksumSha256 };
@@ -172,7 +114,7 @@ export async function activatePlan(params: {
       },
     });
 
-    const extracted = plan.extractedJson as ReturnType<typeof extractFromText>;
+    const extracted = (plan.extractedJson || { provisions: [], outcomes: [] }) as ExtractedPlan;
     for (const p of extracted.provisions || []) {
       await tx.provisionItem.create({
         data: {
@@ -196,6 +138,7 @@ export async function activatePlan(params: {
           tenantId: plan.tenantId,
           itemRef: o.itemRef,
           wording: o.wording,
+          measureMethod: o.measureMethod,
         },
       });
     }

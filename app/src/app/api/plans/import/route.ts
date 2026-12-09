@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { importPlan } from "@/lib/plan-vault";
+import { PlanFileError } from "@/lib/ehcp-extract";
 import { requirePupilAccess, withAuthz } from "@/lib/authz";
 
 export async function POST(req: Request) {
@@ -25,8 +26,11 @@ export async function POST(req: Request) {
       });
       return NextResponse.json(result);
     } catch (e) {
+      if (e instanceof PlanFileError) {
+        return NextResponse.json({ error: e.code, message: e.message }, { status: 400 });
+      }
       const err = e as Error & { code?: string };
-      return NextResponse.json({ error: err.code || err.message }, { status: 403 });
+      return NextResponse.json({ error: err.code || err.message }, { status: err.code === "FORBIDDEN" ? 403 : 400 });
     }
   });
 }

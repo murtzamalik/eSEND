@@ -11,6 +11,7 @@ import { PupilIdentityCard } from "@/components/pupils/PupilIdentity";
 import { PupilAccessPanel } from "@/components/pupils/PupilAccessPanel";
 import { Badge, Card, Stat } from "@/components/ui/primitives";
 import { PupilActions } from "./ui";
+import type { ExtractedPlan } from "@/lib/ehcp-extract";
 /* Callers: /app/pupils/[id]. APIs: access panel → /api/pupils/:id/access. User: TA/Teacher visibility + per-pupil parents. */
 
 export default async function PupilPage({ params }: { params: Promise<{ id: string }> }) {
@@ -52,9 +53,14 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
     where: { pupilId: id },
     orderBy: { versionNumber: "desc" },
   });
-  const provisions = await prisma.provisionItem.findMany({
-    where: { pupilId: id, ...(plan ? { planVersionId: plan.id } : {}) },
+  // Provision shown is from the plan in force, not one still awaiting activation.
+  const currentPlan = await prisma.ehcpVersion.findFirst({
+    where: { pupilId: id, status: "CURRENT" },
+    orderBy: { versionNumber: "desc" },
   });
+  const provisions = currentPlan
+    ? await prisma.provisionItem.findMany({ where: { pupilId: id, planVersionId: currentPlan.id } })
+    : [];
   const gaps = await prisma.expectedSession.count({
     where: { pupilId: id, status: "NO_RECORD", endsAt: { lt: new Date() } },
   });
@@ -122,7 +128,16 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
       {showActions && (
         <PupilActions
           pupilId={id}
-          planId={plan?.id}
+          planId={currentPlan?.id}
+          pendingPlan={
+            plan?.status === "AWAITING_ACTIVATION"
+              ? {
+                  id: plan.id,
+                  versionNumber: plan.versionNumber,
+                  extracted: (plan.extractedJson as ExtractedPlan | null) ?? null,
+                }
+              : null
+          }
           provisions={provisions.map((p) => ({ id: p.id, itemRef: p.itemRef }))}
           role={user.role}
           taUserId={ta?.id}
