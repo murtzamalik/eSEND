@@ -4,7 +4,7 @@
  * Finds every account whose password is still the old shared default ("Password123!"),
  * replaces it with an unusable random hash, and prints a one-time set-password link per account.
  * Also clears any legacy MFA secret that is not a valid base32 TOTP secret (e.g. "totp-dev-000000"),
- * so those users re-enrol an authenticator app at next sign-in.
+ * so those users set up an authenticator app again through the printed link (MFA set-up happens only there).
  *
  * Dry run (default):  npx tsx scripts/rotate-default-passwords.ts
  * Apply changes:      npx tsx scripts/rotate-default-passwords.ts --apply

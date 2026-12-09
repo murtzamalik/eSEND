@@ -1,8 +1,11 @@
 // Smoke test against a running app on a real Postgres with the demo seed. Usage: node scripts/smoke-real-db.mjs http://localhost:3100
 // Needs NODE_ENV=production server started with CRON_SECRET=smoke-cron-secret. It ends by deleting all school data (contract-end test): use a throwaway database only.
+// MFA codes come from the secrets the seed wrote: seed with DEMO_MFA_OUT=<file> and run this with the same DEMO_MFA_FILE=<file>.
 import { createHmac } from "node:crypto";
+import { readFileSync } from "node:fs";
 const BASE = process.argv[2] || "http://localhost:3100";
 const PW = "Password123!";
+const MFA = process.env.DEMO_MFA_FILE ? JSON.parse(readFileSync(process.env.DEMO_MFA_FILE, "utf8")) : {};
 
 function b32(s) {
   const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -30,8 +33,8 @@ async function login(email) {
   const post = (body) => fetch(`${BASE}/api/auth/login`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   let r = await post({ email, password: PW });
   let j = await r.json();
-  if (j.error === "MFA_ENROLL_REQUIRED") {
-    r = await post({ email, password: PW, mfaCode: totp(j.enrollment.secret) });
+  if (j.error === "MFA_REQUIRED" && MFA[email]) {
+    r = await post({ email, password: PW, mfaCode: totp(MFA[email]) });
     j = await r.json();
   }
   const cookie = (r.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).join("; ");

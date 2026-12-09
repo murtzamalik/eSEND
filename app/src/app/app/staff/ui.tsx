@@ -11,6 +11,7 @@ type Person = {
   accessExpiresAt: string | null;
   accessRevokedAt: string | null;
   passwordSetRequired: boolean;
+  mfaSetupPending?: boolean;
   restrictedSections: string[] | null;
 };
 type Cover = { id: string; absentUserId: string; coverUserId: string; startsAt: string; endsAt: string };
@@ -144,6 +145,7 @@ function PersonRow({
         <span className="flex flex-wrap gap-1">
           {p.accessRevokedAt && <Badge tone="danger">access ended</Badge>}
           {!p.accessRevokedAt && p.passwordSetRequired && <Badge tone="warn">invited, not signed up</Badge>}
+          {!p.accessRevokedAt && !p.passwordSetRequired && p.mfaSetupPending && <Badge tone="warn">two-step set-up pending</Badge>}
           {!p.accessRevokedAt && p.accessExpiresAt && <Badge tone={expired ? "danger" : "info"}>{expired ? "expired" : "ends"} {day(p.accessExpiresAt)}</Badge>}
         </span>
       </div>
@@ -152,9 +154,9 @@ function PersonRow({
           <button className="underline" onClick={() => setMode(mode === "expiry" ? null : "expiry")}>Set end date</button>
           <button className="underline" onClick={() => setMode(mode === "cover" ? null : "cover")}>Arrange cover</button>
           <button className="underline" onClick={() => setMode(mode === "handover" ? null : "handover")}>Leaver: hand over work</button>
-          {p.passwordSetRequired && (
+          {(p.passwordSetRequired || p.mfaSetupPending) && (
             <button className="underline" onClick={async () => { const d = await call(`/api/staff/${p.id}/reinvite`, {}, "New link created."); if (d?.url) setLink(d.url); }}>
-              New invite link
+              {p.passwordSetRequired ? "New invite link" : "New set-up link"}
             </button>
           )}
           {canSetSections && (

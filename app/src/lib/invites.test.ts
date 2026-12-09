@@ -6,7 +6,8 @@ const db = createFakePrisma();
 vi.mock("@/lib/db", () => ({ prisma: db }));
 
 const { linkParentsByEmail } = await import("./pupils");
-const { consumePasswordSetToken } = await import("./invites");
+const { consumePasswordSetToken, createPasswordSetToken, describePasswordSetToken, unusablePasswordHash } = await import("./invites");
+const { totp, generateTotpSecret } = await import("./totp");
 const { login } = await import("./auth");
 
 beforeEach(() => db.reset());
@@ -34,7 +35,7 @@ describe("parent invites", () => {
     // only the hash of the token is stored
     expect(JSON.stringify(db.passwordSetToken.rows)).not.toContain(tokenFrom(invites[0].url));
 
-    expect((await login("new.parent@example.com", "Password123!")).error).toBe("PASSWORD_NOT_SET");
+    expect((await login("new.parent@example.com", "Password123!")).error).toBe("INVALID_CREDENTIALS");
 
     const token = tokenFrom(invites[0].url);
     expect((await consumePasswordSetToken(token, "short")).error).toBe("PASSWORD_TOO_SHORT");
@@ -78,5 +79,77 @@ describe("parent invites", () => {
       pupilId: "p1", tenantId: "school_a", parentEmails: ["z@example.com"], actorId: "s", actorRole: "SENCO",
     });
     expect(invites).toHaveLength(0);
+  });
+});
+
+describe("MFA is set up only through the one-time link (finding 3)", () => {
+  async function invitedStaff(over: Record<string, unknown> = {}) {
+    const row = {
+      id: "staff1", email: "new.ta@school.test", name: "New TA", role: "TA", organisationId: "school_a",
+      identityPool: "professional", passwordHash: await unusablePasswordHash(), passwordSetRequired: true,
+      mfaEnabled: true, mfaSecret: null, mfaPendingSecret: null, mfaLastUsedStep: null,
+      failedLoginCount: 0, lockedUntil: null, accessRevokedAt: null, accessExpiresAt: null, ...over,
+    };
+    db.user.rows.push(row);
+    const { url } = await createPasswordSetToken({ userId: row.id, createdById: "senco" });
+    return { row, token: tokenFrom(url) };
+  }
+  const PASS = "a long staff passphrase";
+
+  it("the link shows the secret, and the account cannot be finished without a code from it", async () => {
+    const { row, token } = await invitedStaff();
+    const info = await describePasswordSetToken(token);
+    expect(info.valid).toBe(true);
+    const secret = info.valid && info.mfaEnrolment ? info.mfaEnrolment.secret : "";
+    expect(secret).toMatch(/^[A-Z2-7]{32}$/);
+    expect(info.valid && info.mfaEnrolment?.otpauthUri).toContain("new.ta%40school.test");
+    // Showing the link twice gives the same secret, so a reload does not break an app already set up.
+    const again = await describePasswordSetToken(token);
+    expect(again.valid && again.mfaEnrolment?.secret).toBe(secret);
+
+    expect((await consumePasswordSetToken(token, PASS)).error).toBe("MFA_CODE_REQUIRED");
+    const wrong = totp(secret) === "000000" ? "111111" : "000000";
+    expect((await consumePasswordSetToken(token, PASS, undefined, wrong)).error).toBe("MFA_INVALID");
+    // Neither attempt used up the link or changed the account.
+    expect(row.passwordSetRequired).toBe(true);
+    expect(row.mfaSecret).toBeNull();
+
+    const ok = await consumePasswordSetToken(token, PASS, undefined, totp(secret));
+    expect("ok" in ok && ok.ok).toBe(true);
+    expect(row.mfaSecret).toBe(secret);
+    expect(row.mfaPendingSecret).toBeNull();
+    expect(db.auditEvent.rows.map((a) => a.action)).toContain("AUTH_MFA_ENROLLED");
+
+    // Sign-in now needs a fresh code; the code used at set-up cannot be replayed.
+    expect((await login(row.email, PASS)).error).toBe("MFA_REQUIRED");
+    expect((await login(row.email, PASS, { mfaCode: totp(secret) })).error).toBe("MFA_INVALID");
+  });
+
+  it("an account with a known password but no MFA can only set it up through a new set-up link", async () => {
+    const { row } = await invitedStaff({ passwordSetRequired: false, passwordHash: bcrypt.hashSync(PASS, 4) });
+    expect((await login(row.email, PASS)).error).toBe("MFA_NOT_SET_UP");
+    const { url } = await createPasswordSetToken({ userId: row.id, createdById: "admin", purpose: "RESET" });
+    const token = tokenFrom(url);
+    const info = await describePasswordSetToken(token);
+    const secret = info.valid && info.mfaEnrolment ? info.mfaEnrolment.secret : "";
+    expect(secret).not.toBe("");
+    expect("ok" in (await consumePasswordSetToken(token, "another long passphrase", undefined, totp(secret)))).toBe(true);
+    expect(row.mfaSecret).toBe(secret);
+  });
+
+  it("links for accounts already enrolled, or without MFA, ask for no code and keep the existing secret", async () => {
+    const existing = generateTotpSecret();
+    const { row, token } = await invitedStaff({ passwordSetRequired: false, mfaSecret: existing });
+    const info = await describePasswordSetToken(token);
+    expect(info.valid && info.mfaEnrolment).toBeNull();
+    expect("ok" in (await consumePasswordSetToken(token, PASS))).toBe(true);
+    expect(row.mfaSecret).toBe(existing);
+  });
+
+  it("a used or unknown link reveals no secret", async () => {
+    const { token } = await invitedStaff();
+    expect(await describePasswordSetToken("not-a-token")).toEqual({ valid: false });
+    db.passwordSetToken.rows[0].usedAt = new Date();
+    expect(await describePasswordSetToken(token)).toEqual({ valid: false });
   });
 });

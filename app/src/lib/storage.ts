@@ -56,16 +56,37 @@ export function sniffType(bytes: Buffer): "pdf" | "docx" | "png" | "jpeg" | "tex
   return null;
 }
 
-const EICAR = "X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*";
+/** The standard EICAR anti-virus test string. String.raw keeps its backslash, which a plain literal would drop. */
+export const EICAR = String.raw`X5O!P%@AP[4\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*`;
 
-function clamScan(bytes: Buffer, host: string, port: number): Promise<{ clean: boolean; engine: string }> {
+export type ScanResult = {
+  /** True only when a scanner positively reported the file clean. */
+  clean: boolean;
+  /** infected: a signature matched. unavailable: no answer we can trust, so the file is refused but not called a virus. */
+  verdict: "clean" | "infected" | "unavailable";
+  engine: string;
+  /** The signature name ClamAV reported, such as "Win.Test.EICAR_HDB-1". */
+  signature?: string;
+};
+
+/** Read a clamd INSTREAM reply: "stream: OK", "stream: <name> FOUND", or "... ERROR". */
+export function parseClamdReply(reply: string): Pick<ScanResult, "verdict" | "signature"> {
+  const line = reply.replace(/\0/g, "").trim();
+  if (/^(stream: )?OK$/.test(line)) return { verdict: "clean" };
+  const found = /^(?:stream: )?(.+) FOUND$/.exec(line);
+  if (found) return { verdict: "infected", signature: found[1].trim() };
+  return { verdict: "unavailable" };
+}
+
+/** Send bytes to a clamd daemon over its INSTREAM protocol and return its raw reply. */
+function clamInstream(bytes: Buffer, host: string, port: number, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     const sock = net.createConnection({ host, port });
     let reply = "";
-    sock.setTimeout(30_000, () => sock.destroy(new Error("SCAN_TIMEOUT")));
+    sock.setTimeout(timeoutMs, () => sock.destroy(new Error("SCAN_TIMEOUT")));
     sock.on("error", reject);
     sock.on("data", (d) => (reply += d.toString()));
-    sock.on("end", () => resolve({ clean: /:\s*OK\0?\s*$/.test(reply), engine: "clamav" }));
+    sock.on("end", () => resolve(reply));
     sock.on("connect", () => {
       sock.write("zINSTREAM\0");
       for (let i = 0; i < bytes.length; i += 64 * 1024) {
@@ -79,16 +100,23 @@ function clamScan(bytes: Buffer, host: string, port: number): Promise<{ clean: b
   });
 }
 
-export async function scanUpload(bytes: Buffer, env: NodeJS.ProcessEnv = process.env): Promise<{ clean: boolean; engine: string }> {
+/**
+ * Scan an upload before anything is stored. Fails closed: a scanner that is down, times out or answers
+ * with an error refuses the file (verdict "unavailable").
+ */
+export async function scanUpload(bytes: Buffer, env: NodeJS.ProcessEnv = process.env): Promise<ScanResult> {
   if ((env.SCANNER || "").toLowerCase() === "clamav") {
     try {
-      return await clamScan(bytes, env.CLAMAV_HOST || "127.0.0.1", Number(env.CLAMAV_PORT || 3310));
+      const reply = await clamInstream(bytes, env.CLAMAV_HOST || "127.0.0.1", Number(env.CLAMAV_PORT || 3310), Number(env.CLAMAV_TIMEOUT_MS || 30_000));
+      const { verdict, signature } = parseClamdReply(reply);
+      return { clean: verdict === "clean", verdict, signature, engine: verdict === "unavailable" ? "clamav-error" : "clamav" };
     } catch {
-      return { clean: false, engine: "clamav-unreachable" };
+      return { clean: false, verdict: "unavailable", engine: "clamav-unreachable" };
     }
   }
-  if (env.NODE_ENV === "production") return { clean: false, engine: "no-scanner-configured" };
-  return { clean: !bytes.toString("latin1").includes(EICAR), engine: "dev-eicar-check" };
+  if (env.NODE_ENV === "production") return { clean: false, verdict: "unavailable", engine: "no-scanner-configured" };
+  const infected = bytes.toString("latin1").includes(EICAR);
+  return { clean: !infected, verdict: infected ? "infected" : "clean", engine: "dev-eicar-check", signature: infected ? "EICAR test file" : undefined };
 }
 
 /** Remove a stored file during approved disposal (K9). Missing files are ignored. */

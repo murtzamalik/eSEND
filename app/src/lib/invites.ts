@@ -2,6 +2,13 @@ import { randomBytes } from "crypto";
 import { prisma } from "./db";
 import { hashPassword, hashToken } from "./crypto";
 import { writeAudit } from "./audit";
+import { generateTotpSecret, isValidTotpSecret, otpauthUri, verifyTotp } from "./totp";
+
+export type MfaEnrolment = { secret: string; otpauthUri: string };
+
+function linkNeedsMfa(user: { mfaEnabled: boolean; mfaSecret: string | null }) {
+  return user.mfaEnabled && !isValidTotpSecret(user.mfaSecret);
+}
 
 export const INVITE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 export const MIN_PASSWORD_LENGTH = 12;
@@ -68,12 +75,47 @@ export async function lookupPasswordSetToken(token: string) {
   return row;
 }
 
-/** Set the password from an invite/reset link. Single use; signs out any existing sessions. */
-export async function consumePasswordSetToken(token: string, password: unknown, ip?: string) {
+/**
+ * Check a link before the form is shown. For an account that needs MFA and has not set it up yet, this also
+ * returns the authenticator secret to add: only the holder of the one-time link ever sees it (finding 3).
+ */
+export async function describePasswordSetToken(token: string): Promise<{ valid: false } | { valid: true; mfaEnrolment: MfaEnrolment | null }> {
+  const row = await lookupPasswordSetToken(token);
+  if (!row) return { valid: false };
+  const user = await prisma.user.findUnique({ where: { id: row.userId } });
+  if (!user) return { valid: false };
+  if (!linkNeedsMfa(user)) return { valid: true, mfaEnrolment: null };
+  let pending = isValidTotpSecret(user.mfaPendingSecret) ? user.mfaPendingSecret : null;
+  if (!pending) {
+    pending = generateTotpSecret();
+    await prisma.user.update({ where: { id: user.id }, data: { mfaPendingSecret: pending } });
+  }
+  return { valid: true, mfaEnrolment: { secret: pending, otpauthUri: otpauthUri(pending, user.email) } };
+}
+
+/**
+ * Set the password from an invite/reset link. Single use; signs out any existing sessions.
+ * An account that needs MFA must also prove its authenticator app here, with a code for the secret the link showed.
+ */
+export async function consumePasswordSetToken(token: string, password: unknown, ip?: string, mfaCode?: string) {
   const problem = validateNewPassword(password);
   if (problem) return { error: problem };
   const row = await lookupPasswordSetToken(token);
   if (!row) return { error: "INVALID_OR_EXPIRED_TOKEN" };
+
+  const target = await prisma.user.findUnique({ where: { id: row.userId } });
+  if (!target) return { error: "INVALID_OR_EXPIRED_TOKEN" };
+  let mfa: { secret: string; step: number } | null = null;
+  if (linkNeedsMfa(target)) {
+    const pending = isValidTotpSecret(target.mfaPendingSecret) ? target.mfaPendingSecret : null;
+    if (!pending) return { error: "MFA_SETUP_REQUIRED" };
+    const code = String(mfaCode || "").replace(/\s+/g, "");
+    if (!code) return { error: "MFA_CODE_REQUIRED" };
+    const step = verifyTotp(pending, code);
+    // A wrong code leaves the link unused, so the person can try again.
+    if (step === null) return { error: "MFA_INVALID" };
+    mfa = { secret: pending, step };
+  }
 
   // Mark used first (conditional on still unused) so a token cannot be redeemed twice in a race.
   const claimed = await prisma.passwordSetToken.updateMany({
@@ -89,6 +131,7 @@ export async function consumePasswordSetToken(token: string, password: unknown, 
       passwordSetRequired: false,
       failedLoginCount: 0,
       lockedUntil: null,
+      ...(mfa ? { mfaSecret: mfa.secret, mfaPendingSecret: null, mfaLastUsedStep: mfa.step } : {}),
     },
   });
   await prisma.session.updateMany({
@@ -104,5 +147,16 @@ export async function consumePasswordSetToken(token: string, password: unknown, 
     entityId: user.id,
     ip,
   });
+  if (mfa) {
+    await writeAudit({
+      tenantId: user.organisationId,
+      actorId: user.id,
+      actorRole: user.role,
+      action: "AUTH_MFA_ENROLLED",
+      entityType: "User",
+      entityId: user.id,
+      ip,
+    });
+  }
   return { ok: true as const, email: user.email };
 }

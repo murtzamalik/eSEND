@@ -1,0 +1,28 @@
+# Opt-in virus scanner for the all-in-one container. Use with:
+#   docker compose -f docker-compose.yml -f docker-compose.clamav.yml up -d --build
+# See docs/delivery/runbooks/virus-scanning.md.
+services:
+  clamav:
+    image: clamav/clamav:1.5
+    container_name: esend-clamav
+    # Internal only: no published port. eSEND reaches it as clamav:3310 on the compose network.
+    volumes:
+      - clamav_db:/var/lib/clamav
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "clamdcheck.sh"]
+      interval: 60s
+      retries: 3
+      start_period: 300s
+
+  esend:
+    environment:
+      SCANNER: clamav
+      CLAMAV_HOST: clamav
+      CLAMAV_PORT: "3310"
+    depends_on:
+      clamav:
+        condition: service_healthy
+
+volumes:
+  clamav_db:

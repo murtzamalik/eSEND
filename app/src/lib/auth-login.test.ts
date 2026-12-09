@@ -65,29 +65,23 @@ describe("login with MFA", () => {
     expect(u.failedLoginCount).toBe(0);
   });
 
-  it("enrols a user with no secret: issues a pending secret, promotes it on a valid code", async () => {
+  it("never lets a password alone set up MFA: an unenrolled account is sent to its link", async () => {
     const u = addUser({ mfaSecret: "totp-dev-000000" }); // legacy placeholder counts as not enrolled
     const r1 = await login("senco@school.test", PASSWORD);
-    expect(r1.error).toBe("MFA_ENROLL_REQUIRED");
-    const secret = "enrollment" in r1 ? r1.enrollment.secret : "";
-    expect(secret).toMatch(/^[A-Z2-7]{32}$/);
-    expect(u.mfaSecret).toBe("totp-dev-000000");
-
-    const bad = await login("senco@school.test", PASSWORD, { mfaCode: "000000" === totp(secret) ? "111111" : "000000" });
-    expect(bad.error).toBe("MFA_ENROLL_REQUIRED");
-    expect("codeRejected" in bad && bad.codeRejected).toBe(true);
-
-    const ok = await login("senco@school.test", PASSWORD, { mfaCode: totp(secret) });
-    expect(ok.error).toBeUndefined();
-    expect(u.mfaSecret).toBe(secret);
+    expect(r1.error).toBe("MFA_NOT_SET_UP");
+    expect("enrollment" in r1).toBe(false);
     expect(u.mfaPendingSecret).toBeNull();
+    // A code does not help either: there is no secret to check it against.
+    const r2 = await login("senco@school.test", PASSWORD, { mfaCode: "123456" });
+    expect(r2.error).toBe("MFA_NOT_SET_UP");
+    expect(u.mfaSecret).toBe("totp-dev-000000");
+    expect(db.session.rows).toHaveLength(0);
   });
 
-  it("never reveals the enrolment secret without the right password", async () => {
+  it("does not say MFA is missing to someone without the password", async () => {
     addUser();
     const r = await login("senco@school.test", "wrong password");
     expect(r.error).toBe("INVALID_CREDENTIALS");
-    expect("enrollment" in r).toBe(false);
   });
 
   it("locks the account after repeated failures", async () => {
@@ -96,13 +90,38 @@ describe("login with MFA", () => {
     for (let i = 0; i < MAX_FAILED_LOGINS; i++) {
       await login("senco@school.test", "wrong password");
     }
+    // Locked: even the right password and code are refused, with the same answer as a wrong password.
     const r = await login("senco@school.test", PASSWORD, { mfaCode: hotp(secret, timeStep()) });
-    expect(r.error).toBe("ACCOUNT_LOCKED");
+    expect(r.error).toBe("INVALID_CREDENTIALS");
+    expect(db.session.rows).toHaveLength(0);
   });
 
-  it("refuses invited accounts that have not set a password", async () => {
+  it("refuses invited accounts that have not set a password, even with that account's hash matching", async () => {
     addUser({ role: "PARENT", mfaEnabled: false, passwordSetRequired: true });
     const r = await login("senco@school.test", PASSWORD);
-    expect(r.error).toBe("PASSWORD_NOT_SET");
+    expect(r.error).toBe("INVALID_CREDENTIALS");
+    expect(db.session.rows).toHaveLength(0);
+  });
+});
+
+describe("login answers do not show whether an account exists (finding 5)", () => {
+  it("unknown, locked, not-yet-activated and wrong-password all get the same answer", async () => {
+    const answers: unknown[] = [];
+    answers.push(await login("nobody@school.test", PASSWORD));
+    addUser({ email: "wrong@school.test", mfaSecret: generateTotpSecret() });
+    answers.push(await login("wrong@school.test", "wrong password"));
+    addUser({ email: "locked@school.test", mfaSecret: generateTotpSecret(), lockedUntil: new Date(Date.now() + 60_000) });
+    answers.push(await login("locked@school.test", "wrong password"));
+    answers.push(await login("locked@school.test", PASSWORD));
+    addUser({ email: "invited@school.test", passwordSetRequired: true });
+    answers.push(await login("invited@school.test", PASSWORD));
+    for (const a of answers) expect(a).toEqual({ error: "INVALID_CREDENTIALS" });
+  });
+
+  it("an unknown email still costs a password check, so it is not quicker to answer", async () => {
+    const spy = vi.spyOn(bcrypt, "compare");
+    await login("nobody@school.test", PASSWORD);
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
   });
 });

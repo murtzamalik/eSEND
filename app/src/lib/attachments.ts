@@ -39,7 +39,7 @@ export async function saveAttachment(params: {
   const type = sniffType(params.bytes);
   if (!type || !ALLOWED[params.kind].includes(type)) throw new UploadError("FILE_TYPE_NOT_ALLOWED", 415);
   const scan = await scanUpload(params.bytes);
-  if (!scan.clean) throw new UploadError(scan.engine === "dev-eicar-check" || scan.engine === "clamav" ? "MALWARE" : "SCANNER_UNAVAILABLE", 422);
+  if (!scan.clean) throw new UploadError(scan.verdict === "infected" ? "MALWARE" : "SCANNER_UNAVAILABLE", scan.verdict === "infected" ? 422 : 503);
   const stored = await storeUpload({ tenantId: params.tenantId, pupilId: params.pupilId, kind: params.kind, filename: params.filename, bytes: params.bytes });
   return prisma.attachment.create({
     data: {

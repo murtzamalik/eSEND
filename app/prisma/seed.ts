@@ -1,5 +1,7 @@
 import { PrismaClient, Role } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { randomBytes } from "crypto";
+import { writeFileSync } from "fs";
 
 /**
  * Caller: prisma db seed / docker entry. Schemas: User, Pupil, PupilAssignment, ParentPupilLink.
@@ -10,6 +12,18 @@ const prisma = new PrismaClient();
 
 /** Demo accounts share one known password, so never seed a production database by accident. */
 const DEMO_PASSWORD = process.env.SEED_DEMO_PASSWORD || "Password123!";
+
+/**
+ * A fresh random authenticator secret (base32, 160 bits) for each demo MFA account. MFA can only be set up
+ * through an invite or set-up link, and demo accounts have none, so the seed enrols them itself and hands the
+ * secrets over: in its printed output, and in the file named by DEMO_MFA_OUT if set.
+ */
+function demoTotpSecret() {
+  const B32 = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+  let bits = "";
+  for (const b of randomBytes(20)) bits += b.toString(2).padStart(8, "0");
+  return bits.match(/.{5}/g)!.map((c) => B32[parseInt(c, 2)]).join("");
+}
 
 async function main() {
   if (process.env.NODE_ENV === "production" && process.env.ALLOW_DEMO_SEED !== "true") {
@@ -63,7 +77,10 @@ async function main() {
   ];
 
   const created: Record<string, string> = {};
+  const mfaSecrets: Record<string, string> = {};
   for (const u of users) {
+    const mfaSecret = u.mfa ? demoTotpSecret() : null;
+    if (mfaSecret) mfaSecrets[u.email] = mfaSecret;
     const row = await prisma.user.create({
       data: {
         email: u.email,
@@ -72,8 +89,8 @@ async function main() {
         organisationId: u.organisationId,
         passwordHash,
         mfaEnabled: Boolean(u.mfa),
-        // No shared MFA code: each MFA user enrols an authenticator app on first sign-in.
-        mfaSecret: null,
+        // A random secret per account and per seed: there is no shared MFA code.
+        mfaSecret,
         identityPool: u.role === "PARENT" ? "parent_external" : "professional",
       },
     });
@@ -151,9 +168,10 @@ async function main() {
     data: { organisationId: school.id, key: "simple_log_auto_publish", value: "true" },
   });
 
+  if (process.env.DEMO_MFA_OUT) writeFileSync(process.env.DEMO_MFA_OUT, JSON.stringify(mfaSecrets, null, 2));
   console.log(
     JSON.stringify(
-      { schoolId: school.id, laId: la.id, jamieId: jamie.id, aishaId: aisha.id, users: created },
+      { schoolId: school.id, laId: la.id, jamieId: jamie.id, aishaId: aisha.id, users: created, demoMfaSecrets: mfaSecrets },
       null,
       2
     )

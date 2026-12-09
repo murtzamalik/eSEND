@@ -9,13 +9,13 @@ import { homeForRole } from "@/lib/nav";
 /** Demo account picker only renders when NEXT_PUBLIC_DEMO_MODE=true (never in a real deployment). */
 const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
 
-type Enrollment = { secret: string; otpauthUri: string; qrDataUrl: string };
-
 const ERROR_TEXT: Record<string, string> = {
-  INVALID_CREDENTIALS: "Email or password is incorrect.",
+  // One message for every failure before the password is proven, so it never shows whether an account exists.
+  INVALID_CREDENTIALS:
+    "Email or password not recognised. If you were invited, use the link in your invite email first. After 5 wrong attempts, sign-in is paused for 15 minutes.",
   MFA_INVALID: "That code is not valid. Check your authenticator app and try again.",
-  ACCOUNT_LOCKED: "Too many failed attempts. Try again in 15 minutes.",
-  PASSWORD_NOT_SET: "This account has not been activated. Use the invite link you were sent to set a password.",
+  MFA_NOT_SET_UP:
+    "Two-step verification is not set up for this account yet. Use your invite or set-up link, or ask your school admin for a new one.",
   ACCESS_REVOKED: "Access to this account has been revoked.",
   ACCESS_EXPIRED: "Access to this account has expired.",
 };
@@ -40,7 +40,6 @@ function LoginForm() {
   const [password, setPassword] = useState("");
   const [mfaCode, setMfaCode] = useState("");
   const [needsMfa, setNeedsMfa] = useState(false);
-  const [enrollment, setEnrollment] = useState<Enrollment | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const expired = params.get("reason") === "session_expired";
@@ -50,7 +49,6 @@ function LoginForm() {
     setEmail(acc.email);
     setPassword("");
     setNeedsMfa(false);
-    setEnrollment(null);
     setMfaCode("");
     setError("");
   }
@@ -68,20 +66,11 @@ function LoginForm() {
       });
       const data = await res.json();
       if (!res.ok) {
-        if (data.error === "MFA_ENROLL_REQUIRED") {
-          setEnrollment(data.enrollment);
-          setNeedsMfa(true);
-          setError(data.codeRejected ? ERROR_TEXT.MFA_INVALID : "");
-          return;
-        }
         if (data.error === "MFA_REQUIRED") {
           setNeedsMfa(true);
           return;
         }
-        if (data.error === "INVALID_CREDENTIALS" || data.error === "ACCOUNT_LOCKED") {
-          setNeedsMfa(false);
-          setEnrollment(null);
-        }
+        if (data.error === "INVALID_CREDENTIALS" || data.error === "MFA_NOT_SET_UP") setNeedsMfa(false);
         setMfaCode("");
         setError(ERROR_TEXT[data.error] || data.error || "Login failed");
         return;
@@ -137,11 +126,7 @@ function LoginForm() {
         <section className="p-8 sm:p-10">
           <p className="font-display text-2xl font-semibold text-[var(--ink)]">Sign in</p>
           <p className="mt-1 text-sm text-[var(--ink-muted)]">
-            {needsMfa
-              ? enrollment
-                ? "Set up two-step verification to continue."
-                : "Enter the 6-digit code from your authenticator app."
-              : "Sign in with your eSEND account."}
+            {needsMfa ? "Enter the 6-digit code from your authenticator app." : "Sign in with your eSEND account."}
           </p>
           {expired && (
             <p className="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
@@ -163,20 +148,6 @@ function LoginForm() {
                 onChange={(e) => setPassword(e.target.value)}
               />
             </div>
-            {enrollment && (
-              <div className="space-y-2 rounded-xl border border-[var(--line)] bg-white/60 p-3 text-sm">
-                <p>
-                  Scan this code with an authenticator app (for example Microsoft Authenticator), then enter the
-                  6-digit code it shows.
-                </p>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={enrollment.qrDataUrl} alt="QR code for your authenticator app" width={200} height={200} />
-                <p className="text-xs text-[var(--ink-muted)]">
-                  Can&apos;t scan? Enter this key manually:{" "}
-                  <code className="break-all">{enrollment.secret.match(/.{1,4}/g)?.join(" ")}</code>
-                </p>
-              </div>
-            )}
             {needsMfa && (
               <div>
                 <Label htmlFor="mfa">Authenticator code</Label>
