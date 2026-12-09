@@ -2,12 +2,13 @@ import { prisma } from "./db";
 import { writeAudit } from "./audit";
 import type { Role } from "@prisma/client";
 import { addDays } from "date-fns";
+import type { ConcernType } from "./concerns";
 
 export async function raiseConcern(params: {
   pupilId: string;
   tenantId: string;
   raisedById: string;
-  type: "CONCERN" | "DISPUTE" | "DISAGREEMENT" | "SAFEGUARDING_ROUTE";
+  type: ConcernType;
   body: string;
   targetType?: string;
   targetId?: string;

@@ -4,6 +4,7 @@ import { parentCanSeeApproval } from "@/lib/permissions";
 import { authzErrorResponse, requirePupilAccess } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { markGapsVisible } from "@/lib/sessions-engine";
+import { reasonResponsibility } from "@/lib/delivery-reasons";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> }) {
   const user = await getSessionUser();
@@ -22,6 +23,13 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const delivered = await prisma.deliveryRecord.count({
     where: { pupilId: id, status: "DELIVERED" },
   });
+  // F4: sessions an outside service did not provide are reported apart from school shortfalls.
+  const notDelivered = await prisma.deliveryRecord.findMany({
+    where: { pupilId: id, status: { in: ["MISSED", "PARTIAL", "CANCELLED"] } },
+    select: { reason: true },
+  });
+  const byResponsibility = { SCHOOL: 0, EXTERNAL: 0, PUPIL: 0, CLOSURE: 0 };
+  for (const d of notDelivered) byResponsibility[reasonResponsibility(d.reason) ?? "SCHOOL"]++;
   const actions = await prisma.actionItem.count({
     where: { pupilId: id, status: "OPEN" },
   });
@@ -55,6 +63,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
       noRecord: gaps.length,
       awaitingApproval: awaiting,
       openActions: actions,
+      notDeliveredBySchool: byResponsibility.SCHOOL,
+      notReceivedFromExternalService: byResponsibility.EXTERNAL,
+      pupilAbsentOrUnable: byResponsibility.PUPIL,
+      closures: byResponsibility.CLOSURE,
     },
     deliveries,
     deliveryVsProgress:

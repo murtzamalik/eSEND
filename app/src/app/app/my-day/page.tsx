@@ -5,6 +5,7 @@ import { AccessDenied } from "@/components/ui/AccessDenied";
 import { Badge, Button, Card, EmptyState } from "@/components/ui/primitives";
 import { useSession } from "@/components/session/SessionProvider";
 import { homeForRole } from "@/lib/nav";
+import { DELIVERY_REASONS } from "@/lib/delivery-reasons";
 
 type Session = {
   id: string;
@@ -27,6 +28,8 @@ export default function MyDayPage() {
   const [msg, setMsg] = useState("");
   const [loading, setLoading] = useState(true);
   const [forbidden, setForbidden] = useState(false);
+  // A non-delivered outcome needs a reason (C9); the session waits here until one is picked.
+  const [pending, setPending] = useState<{ id: string; status: string; reason: string; note: string } | null>(null);
 
   async function load() {
     const res = await fetch("/api/my-day", { credentials: "include" });
@@ -51,7 +54,7 @@ export default function MyDayPage() {
     }
   }, [sessionLoading, user]);
 
-  async function log(s: Session, status: string) {
+  async function log(s: Session, status: string, reason?: string, note?: string) {
     setMsg("");
     const res = await fetch("/api/delivery/log", {
       method: "POST",
@@ -63,7 +66,8 @@ export default function MyDayPage() {
         pupilId: s.pupilId,
         planVersionId: s.planVersionId,
         status,
-        reason: status === "DELIVERED" ? undefined : "Staff recorded variance",
+        reason: status === "DELIVERED" ? undefined : reason,
+        note: note || undefined,
         occurredAt: s.startsAt,
         durationMinutes: 30,
       }),
@@ -72,6 +76,7 @@ export default function MyDayPage() {
     if (!res.ok) setMsg(data.error || "Failed");
     else {
       setMsg(`Logged ${status}`);
+      setPending(null);
       await load();
     }
   }
@@ -133,11 +138,43 @@ export default function MyDayPage() {
                     <Button size="sm" onClick={() => void log(s, "DELIVERED")}>
                       Delivered
                     </Button>
-                    <Button size="sm" variant="secondary" onClick={() => void log(s, "PARTIAL")}>
+                    <Button size="sm" variant="secondary" onClick={() => setPending({ id: s.id, status: "PARTIAL", reason: "", note: "" })}>
                       Partial
                     </Button>
-                    <Button size="sm" variant="ghost" onClick={() => void log(s, "CANCELLED")}>
-                      Cancelled
+                    <Button size="sm" variant="ghost" onClick={() => setPending({ id: s.id, status: "MISSED", reason: "", note: "" })}>
+                      Not delivered
+                    </Button>
+                  </div>
+                )}
+                {s.unrecorded && pending?.id === s.id && (
+                  <div className="mt-3 flex flex-wrap items-end gap-2 text-sm">
+                    <label className="flex flex-col gap-1">
+                      Why?
+                      <select
+                        className="rounded-md border border-[var(--line)] bg-white px-2 py-1"
+                        value={pending.reason}
+                        onChange={(e) => setPending({ ...pending, reason: e.target.value })}
+                      >
+                        <option value="">Choose a reason</option>
+                        {Object.entries(DELIVERY_REASONS).map(([code, r]) => (
+                          <option key={code} value={code}>
+                            {r.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <input
+                      className="flex-1 rounded-md border border-[var(--line)] bg-white px-2 py-1"
+                      placeholder="Note (optional, goes to the SENCo for approval)"
+                      maxLength={2000}
+                      value={pending.note}
+                      onChange={(e) => setPending({ ...pending, note: e.target.value })}
+                    />
+                    <Button size="sm" disabled={!pending.reason} onClick={() => void log(s, pending.status, pending.reason, pending.note)}>
+                      Save
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setPending(null)}>
+                      Cancel
                     </Button>
                   </div>
                 )}

@@ -5,6 +5,7 @@ import { Badge, Button, Card } from "@/components/ui/primitives";
 
 type Item = {
   id: string;
+  authorId: string | null;
   type: string;
   at: string;
   authorName: string | null;
@@ -29,15 +30,22 @@ const field = "rounded-md border border-[var(--line)] bg-white px-2 py-1 text-sm
 export function EvidenceTimeline({
   pupilId,
   provisions,
+  outcomes = [],
   canObserve,
   isFamily,
+  currentUserId,
+  canWithdrawAny = false,
 }: {
   pupilId: string;
   provisions: { id: string; itemRef: string }[];
+  outcomes?: { id: string; itemRef: string }[];
   canObserve: boolean;
   isFamily: boolean;
+  currentUserId: string;
+  canWithdrawAny?: boolean;
 }) {
-  const [filters, setFilters] = useState({ from: "", to: "", provision: "", types: [] as string[] });
+  const [filters, setFilters] = useState({ from: "", to: "", provision: "", outcome: "", author: "", types: [] as string[] });
+  const [authors, setAuthors] = useState<[string, string][]>([]);
   const [items, setItems] = useState<Item[] | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -47,6 +55,8 @@ export function EvidenceTimeline({
       if (filters.from) q.set("from", filters.from);
       if (filters.to) q.set("to", filters.to);
       if (filters.provision) q.set("provision", filters.provision);
+      if (filters.outcome) q.set("outcome", filters.outcome);
+      if (filters.author) q.set("author", filters.author);
       if (filters.types.length) q.set("types", filters.types.join(","));
       for (const [k, v] of Object.entries(extra)) q.set(k, v);
       return `/api/pupils/${pupilId}/timeline?${q}`;
@@ -58,7 +68,14 @@ export function EvidenceTimeline({
     setError(null);
     const res = await fetch(query());
     if (!res.ok) return setError("Could not load the timeline.");
-    setItems((await res.json()).items);
+    const loaded: Item[] = (await res.json()).items;
+    setItems(loaded);
+    // Keep every author seen so far selectable, even after filtering narrows the list.
+    setAuthors((prev) => {
+      const m = new Map(prev);
+      for (const i of loaded) if (i.authorId && i.authorName) m.set(i.authorId, i.authorName);
+      return [...m.entries()].sort((a, b) => a[1].localeCompare(b[1]));
+    });
   }, [query]);
 
   useEffect(() => {
@@ -96,6 +113,32 @@ export function EvidenceTimeline({
             ))}
           </select>
         </label>
+        {outcomes.length > 0 && (
+          <label className="flex flex-col gap-1">
+            Outcome
+            <select className={field} value={filters.outcome} onChange={(e) => setFilters({ ...filters, outcome: e.target.value })}>
+              <option value="">All</option>
+              {outcomes.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.itemRef}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {!isFamily && (
+          <label className="flex flex-col gap-1">
+            Author
+            <select className={field} value={filters.author} onChange={(e) => setFilters({ ...filters, author: e.target.value })}>
+              <option value="">Anyone</option>
+              {authors.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <div className="flex flex-wrap gap-2">
           {TYPES.map((t) => (
             <label key={t} className="flex items-center gap-1">
@@ -124,7 +167,8 @@ export function EvidenceTimeline({
                 {i.audience && <span>· for {i.audience}</span>}
                 {i.lateEntry && <Badge tone="warn">late entry</Badge>}
               </div>
-              <p className="mt-1 whitespace-pre-wrap">{i.summary}</p>
+              <p className={`mt-1 whitespace-pre-wrap ${i.status === "WITHDRAWN" ? "text-[var(--ink-muted)] line-through" : ""}`}>{i.summary}</p>
+              <EntryTools item={i} mine={i.authorId === currentUserId} canWithdrawAny={canWithdrawAny} isFamily={isFamily} onDone={load} />
             </Card>
           </li>
         ))}
@@ -200,5 +244,101 @@ function AddNote({ pupilId, canObserve, isFamily, onSaved }: { pupilId: string; 
         {msg && <span className="text-[var(--ink-muted)]">{msg}</span>}
       </div>
     </Card>
+  );
+}
+
+const KIND: Record<string, "delivery" | "observation" | "comment" | undefined> = {
+  delivery: "delivery",
+  observation: "observation",
+  comment: "comment",
+};
+
+/** Withdraw (E4), edit own observation (D4) and view earlier versions. */
+function EntryTools({ item, mine, canWithdrawAny, isFamily, onDone }: { item: Item; mine: boolean; canWithdrawAny: boolean; isFamily: boolean; onDone: () => void }) {
+  const kind = KIND[item.type];
+  const [mode, setMode] = useState<"withdraw" | "edit" | "history" | null>(null);
+  const [text, setText] = useState("");
+  const [history, setHistory] = useState<{ version: number; editedAt: string; comment: string | null; snapshotJson: { body?: string; note?: string; status?: string } }[]>([]);
+  const [err, setErr] = useState<string | null>(null);
+  if (!kind || item.status === "WITHDRAWN") return null;
+  const canWithdraw = mine || canWithdrawAny;
+  const canEdit = mine && kind === "observation";
+  const canHistory = !isFamily && kind !== "comment";
+  if (!canWithdraw && !canEdit && !canHistory) return null;
+
+  async function submit() {
+    setErr(null);
+    const res = await fetch("/api/entries", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(mode === "edit" ? { kind, id: item.id, action: "edit", body: text } : { kind, id: item.id, action: "withdraw", reason: text }),
+    });
+    if (!res.ok) return setErr("That did not work. Please try again.");
+    setMode(null);
+    setText("");
+    onDone();
+  }
+
+  async function showHistory() {
+    setMode("history");
+    const res = await fetch(`/api/entries?kind=${kind}&id=${encodeURIComponent(item.id)}`);
+    if (res.ok) setHistory((await res.json()).history);
+  }
+
+  return (
+    <div className="mt-2 space-y-2 text-xs">
+      <div className="flex gap-3">
+        {canEdit && (
+          <button className="underline" onClick={() => { setMode("edit"); setText(item.summary); }}>
+            Edit
+          </button>
+        )}
+        {canWithdraw && (
+          <button className="underline" onClick={() => { setMode("withdraw"); setText(""); }}>
+            Withdraw
+          </button>
+        )}
+        {canHistory && (
+          <button className="underline" onClick={() => void showHistory()}>
+            History
+          </button>
+        )}
+      </div>
+      {(mode === "edit" || mode === "withdraw") && (
+        <div className="flex flex-wrap items-end gap-2">
+          <textarea
+            className={`${field} min-h-12 flex-1`}
+            maxLength={mode === "edit" ? 5000 : 500}
+            placeholder={mode === "withdraw" ? "Why are you withdrawing this? (kept on record)" : ""}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <Button size="sm" disabled={!text.trim()} onClick={() => void submit()}>
+            {mode === "edit" ? "Save (goes back for approval)" : "Withdraw"}
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setMode(null)}>
+            Cancel
+          </Button>
+        </div>
+      )}
+      {mode === "history" && (
+        <ul className="space-y-1 rounded-md border border-[var(--line)] p-2">
+          {history.map((h) => (
+            <li key={h.version}>
+              <strong>v{h.version}</strong> · {new Date(h.editedAt).toLocaleString("en-GB")}
+              {h.comment && <> · {h.comment}</>}
+              <div className="whitespace-pre-wrap text-[var(--ink-muted)]">{h.snapshotJson.body ?? [h.snapshotJson.status, h.snapshotJson.note].filter(Boolean).join(" — ")}</div>
+            </li>
+          ))}
+          {!history.length && <li>No earlier versions.</li>}
+          <li>
+            <button className="underline" onClick={() => setMode(null)}>
+              Close
+            </button>
+          </li>
+        </ul>
+      )}
+      {err && <p className="text-red-700">{err}</p>}
+    </div>
   );
 }

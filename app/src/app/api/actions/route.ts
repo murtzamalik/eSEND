@@ -41,7 +41,7 @@ export async function POST(req: Request) {
   });
 }
 
-/** Close or reopen an action. */
+/** Close or reopen an action, or escalate it to the headteacher (F3). */
 export async function PATCH(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
@@ -50,8 +50,14 @@ export async function PATCH(req: Request) {
     const action = typeof body.id === "string" ? await prisma.actionItem.findUnique({ where: { id: body.id } }) : null;
     if (!action) throw new AuthzError("NOT_FOUND", 404);
     await requirePupilAccess(user, action.pupilId, "record");
-    if (!["OPEN", "DONE"].includes(body.status)) throw new AuthzError("INVALID_STATUS", 400);
-    const updated = await prisma.actionItem.update({ where: { id: action.id }, data: { status: body.status } });
+    const data: { status?: string; escalated?: boolean } = {};
+    if (body.status !== undefined) {
+      if (!["OPEN", "DONE"].includes(body.status)) throw new AuthzError("INVALID_STATUS", 400);
+      data.status = body.status;
+    }
+    if (body.escalated !== undefined) data.escalated = Boolean(body.escalated);
+    if (!Object.keys(data).length) throw new AuthzError("NOTHING_TO_CHANGE", 400);
+    const updated = await prisma.actionItem.update({ where: { id: action.id }, data });
     return NextResponse.json({ action: updated });
   });
 }

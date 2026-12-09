@@ -4,6 +4,9 @@ import { canApprove, canManagePupils, isParentPool } from "./rbac";
 /** Roles that record INSET days, trips and closures (C4). */
 export const CALENDAR_ROLES: string[] = ["SCHOOL_ADMIN", "SENCO", "HEADTEACHER"];
 
+/** Roles that see the school's escalations (F3). */
+export const OVERSIGHT_ROLES: string[] = ["HEADTEACHER", "SENCO"];
+
 export type NavItem = {
   href: string;
   label: string;
@@ -62,6 +65,14 @@ export function navForRole(role: Role | string | undefined | null): NavItem[] {
     });
   }
 
+  if (OVERSIGHT_ROLES.includes(role)) {
+    items.push({
+      href: "/app/oversight",
+      label: "Escalations",
+      match: (p) => p.startsWith("/app/oversight"),
+    });
+  }
+
   if (CALENDAR_ROLES.includes(role)) {
     items.push({
       href: "/app/calendar",
@@ -96,6 +107,9 @@ export function canAccessPath(role: Role | string, pathname: string): boolean {
   }
   if (pathname.startsWith("/app/my-day")) {
     return ["SENCO", "TA", "TEACHER"].includes(role);
+  }
+  if (pathname.startsWith("/app/oversight")) {
+    return OVERSIGHT_ROLES.includes(role);
   }
   if (pathname.startsWith("/app/calendar")) {
     return CALENDAR_ROLES.includes(role);

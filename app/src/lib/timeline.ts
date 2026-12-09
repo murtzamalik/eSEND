@@ -2,6 +2,8 @@ import type { Role } from "@prisma/client";
 import { prisma } from "./db";
 import type { SessionUser } from "./auth";
 import { isParentPool } from "./rbac";
+import { reasonLabel } from "./delivery-reasons";
+import { canSeeConcern } from "./concerns";
 
 export const TIMELINE_TYPES = ["delivery", "observation", "rating", "comment", "report", "concern"] as const;
 export type TimelineType = (typeof TIMELINE_TYPES)[number];
@@ -21,6 +23,8 @@ export type TimelineItem = {
   audience: string | null;
   summary: string;
   lateEntry: boolean;
+  /** Pupil's school, used for concern visibility. */
+  tenantId?: string;
 };
 
 export type TimelineFilters = {
@@ -43,8 +47,11 @@ const LA = new Set<Role>(["LA_USER", "LA_ADMIN"]);
  *  - LA: delivery status, approved ratings, and items addressed to the LA;
  *  - other staff: everything except SENCo-only items, which only senior staff and the author see.
  */
-export function canSeeItem(user: Pick<SessionUser, "id" | "role">, item: TimelineItem): boolean {
+export function canSeeItem(user: Pick<SessionUser, "id" | "role" | "organisationId">, item: TimelineItem): boolean {
   const own = item.authorId === user.id;
+  if (item.type === "concern") {
+    return canSeeConcern(user, { raisedById: item.authorId ?? "", type: item.audience ?? "", tenantId: item.tenantId ?? "" });
+  }
   if (isParentPool(user.role)) {
     switch (item.type) {
       case "delivery":
@@ -55,8 +62,6 @@ export function canSeeItem(user: Pick<SessionUser, "id" | "role">, item: Timelin
       case "comment":
       case "report":
         return own || (item.audience === "PARENT" && PUBLISHED.has(item.status || ""));
-      case "concern":
-        return own;
     }
   }
   if (LA.has(user.role)) {
@@ -65,7 +70,7 @@ export function canSeeItem(user: Pick<SessionUser, "id" | "role">, item: Timelin
     return item.audience === "LA" && (item.status === null || PUBLISHED.has(item.status));
   }
   if (user.role === "SCHOOL_ADMIN") {
-    return item.type === "delivery" || item.type === "comment" || (item.type === "concern" && own);
+    return item.type === "delivery" || item.type === "comment";
   }
   if (item.audience === "SENCO_ONLY") return own || SENIOR.has(user.role);
   return true;
@@ -80,7 +85,7 @@ function redact(user: Pick<SessionUser, "role">, item: TimelineItem): TimelineIt
 }
 
 export async function buildTimeline(
-  user: Pick<SessionUser, "id" | "role">,
+  user: Pick<SessionUser, "id" | "role" | "organisationId">,
   pupilId: string,
   f: TimelineFilters = {}
 ): Promise<TimelineItem[]> {
@@ -89,7 +94,7 @@ export async function buildTimeline(
     want("delivery") ? prisma.deliveryRecord.findMany({ where: { pupilId } }) : [],
     want("observation") ? prisma.observation.findMany({ where: { pupilId } }) : [],
     prisma.outcome.findMany({ where: { pupilId } }),
-    want("comment") ? prisma.comment.findMany({ where: { pupilId, withdrawnAt: null } }) : [],
+    want("comment") ? prisma.comment.findMany({ where: { pupilId } }) : [],
     want("report") ? prisma.report.findMany({ where: { pupilId } }) : [],
     want("concern") ? prisma.concern.findMany({ where: { pupilId } }) : [],
     prisma.provisionItem.findMany({ where: { pupilId } }),
@@ -114,7 +119,7 @@ export async function buildTimeline(
       provisionRef: provRef.get(d.provisionItemId) ?? null,
       status: d.approvalStatus,
       audience: d.audience,
-      summary: [d.status + (d.reason ? ` (${d.reason})` : ""), d.note].filter(Boolean).join(" — "),
+      summary: [d.status + (d.reason ? ` (${reasonLabel(d.reason)})` : ""), d.note].filter(Boolean).join(" — "),
       lateEntry: d.lateEntry,
     });
   }
@@ -137,13 +142,14 @@ export async function buildTimeline(
     });
   }
   for (const c of comments) {
-    items.push({ ...base, id: c.id, type: "comment", at: c.createdAt, authorId: c.authorId, authorRole: c.authorRole, status: c.approvalStatus, audience: c.audience, summary: c.body });
+    items.push({ ...base, id: c.id, type: "comment", at: c.createdAt, authorId: c.authorId, authorRole: c.authorRole, status: c.withdrawnAt ? "WITHDRAWN" : c.approvalStatus, audience: c.audience, summary: c.body });
   }
   for (const r of reports) {
     items.push({ ...base, id: r.id, type: "report", at: r.periodEnd, authorId: r.authorId, authorRole: r.authorRole, status: null, audience: r.audience, summary: `${r.frequency} report: ${r.body.slice(0, 300)}`, lateEntry: r.lateEntry });
   }
   for (const c of concerns) {
-    items.push({ ...base, id: c.id, type: "concern", at: c.createdAt, authorId: c.raisedById, authorRole: null, status: c.status, audience: null, summary: `${c.type}: ${c.body}` });
+    // For concerns, `audience` carries the concern type (used for visibility).
+    items.push({ ...base, id: c.id, type: "concern", at: c.createdAt, authorId: c.raisedById, authorRole: null, status: c.status, audience: c.type, summary: `${c.type}: ${c.body}`, tenantId: c.tenantId });
   }
 
   const filtered = items

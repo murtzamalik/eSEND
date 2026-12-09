@@ -26,6 +26,9 @@ export async function POST(req: Request) {
         sensitiveReviewNeeded: Boolean(body.sensitive),
       },
     });
+    await prisma.recordHistory.create({
+      data: { observationId: obs.id, version: 1, snapshotJson: obs, editedById: user.id },
+    });
     return NextResponse.json({ observation: obs });
   });
 }

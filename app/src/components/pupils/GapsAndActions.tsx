@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card } from "@/components/ui/primitives";
 
 type Gap = { id: string; startsAt: string; provisionRef: string };
-type Action = { id: string; title: string; dueDate: string; status: string; gapRef: string | null };
+type Action = { id: string; title: string; dueDate: string; status: string; gapRef: string | null; escalated: boolean };
 const field = "rounded-md border border-[var(--line)] bg-white px-2 py-1 text-sm";
 const inAWeek = () => new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10);
 
@@ -35,11 +35,11 @@ export function GapsAndActions({ pupilId, gaps }: { pupilId: string; gaps: Gap[]
     void load();
   }
 
-  async function setStatus(id: string, status: string) {
+  async function update(id: string, change: { status?: string; escalated?: boolean }) {
     const res = await fetch("/api/actions", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, status }),
+      body: JSON.stringify({ id, ...change }),
     });
     if (res.ok) void load();
   }
@@ -96,9 +96,17 @@ export function GapsAndActions({ pupilId, gaps }: { pupilId: string; gaps: Gap[]
               <span className={a.status === "DONE" ? "text-[var(--ink-muted)] line-through" : ""}>
                 {a.title} <span className="text-[var(--ink-muted)]">· due {fmt(a.dueDate)}</span>
               </span>
-              <Button size="sm" variant="ghost" onClick={() => setStatus(a.id, a.status === "DONE" ? "OPEN" : "DONE")}>
-                {a.status === "DONE" ? "Reopen" : "Mark done"}
-              </Button>
+              <span className="flex items-center gap-1">
+                {a.escalated && a.status === "OPEN" && <Badge tone="danger">escalated</Badge>}
+                {!a.escalated && a.status === "OPEN" && (
+                  <Button size="sm" variant="ghost" onClick={() => update(a.id, { escalated: true })}>
+                    Escalate
+                  </Button>
+                )}
+                <Button size="sm" variant="ghost" onClick={() => update(a.id, { status: a.status === "DONE" ? "OPEN" : "DONE" })}>
+                  {a.status === "DONE" ? "Reopen" : "Mark done"}
+                </Button>
+              </span>
             </Card>
           </li>
         ))}

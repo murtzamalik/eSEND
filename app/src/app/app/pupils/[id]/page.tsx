@@ -15,6 +15,10 @@ import { PlanVersions } from "@/components/pupils/PlanVersions";
 import { EvidenceTimeline } from "@/components/pupils/EvidenceTimeline";
 import { AccessBlocksPanel } from "@/components/pupils/AccessBlocksPanel";
 import { GapsAndActions } from "@/components/pupils/GapsAndActions";
+import { AboutMe } from "@/components/pupils/AboutMe";
+import { ConcernsPanel } from "@/components/pupils/ConcernsPanel";
+import { deliverySetupPrompts, scheduleDiffersFromPlan } from "@/lib/setup-prompts";
+import { CONCERN_LABELS, CONCERN_TYPES, mayRaise } from "@/lib/concerns";
 import type { ExtractedPlan } from "@/lib/ehcp-extract";
 /* Callers: /app/pupils/[id]. APIs: access panel → /api/pupils/:id/access. User: TA/Teacher visibility + per-pupil parents. */
 
@@ -83,6 +87,15 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         take: 20,
       })
     : [];
+  const outcomeOptions = currentPlan
+    ? (await prisma.outcome.findMany({ where: { pupilId: id, planVersionId: currentPlan.id }, select: { id: true, itemRef: true } })).map(
+        (o) => ({ id: o.id, itemRef: o.itemRef })
+      )
+    : [];
+  const setupPrompts =
+    ["SENCO", "SCHOOL_ADMIN", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId
+      ? await deliverySetupPrompts(id)
+      : [];
   const canBlock = ["SENCO", "DPO"].includes(user.role) && user.organisationId === pupil.tenantId;
   const ta = await prisma.user.findFirst({ where: { role: "TA", organisationId: pupil.tenantId } });
   const showActions = canImportPlan(user.role) || user.role === "SENCO";
@@ -108,6 +121,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
       </div>
 
       <PupilIdentityCard pupil={pupil} />
+      <AboutMe pupilId={id} canEdit={user.role === "SENCO" && user.organisationId === pupil.tenantId} />
 
       <PlanVersions
         versions={versions.map((v) => ({
@@ -138,6 +152,17 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         </p>
       </Card>
 
+      {setupPrompts.length > 0 && (
+        <Card className="border-amber-300 bg-amber-50/60 p-4 text-sm">
+          <p className="font-semibold text-amber-950">Delivery set-up needs attention</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-amber-950/90">
+            {setupPrompts.map((p, i) => (
+              <li key={i}>{p.text}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
       <section>
         <h2 className="mb-3 font-display text-lg font-semibold">Provision</h2>
         <ul className="space-y-3">
@@ -148,6 +173,10 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
                   {p.itemRef} <span className="font-normal text-[var(--ink-muted)]">{p.wordingAsIssued}</span>
                 </p>
                 <p className="mt-1 text-[var(--ink-muted)]">{p.frequencyText}</p>
+                {p.isSchoolOnly && <Badge tone="neutral">School-only, not part of the EHCP</Badge>}
+                {!family && scheduleDiffersFromPlan(p) && (
+                  <Badge tone="warn">Timetable differs from plan wording</Badge>
+                )}
               </Card>
             </li>
           ))}
@@ -171,6 +200,19 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         provisions={provisions.map((p) => ({ id: p.id, itemRef: p.itemRef }))}
         canObserve={isStaff}
         isFamily={isParentPool(user.role)}
+        currentUserId={user.id}
+        canWithdrawAny={user.role === "SENCO" && user.organisationId === pupil.tenantId}
+        outcomes={outcomeOptions}
+      />
+
+      <ConcernsPanel
+        pupilId={id}
+        types={CONCERN_TYPES.filter((t) => mayRaise(user.role, t)).map((t) => ({ value: t, label: CONCERN_LABELS[t] }))}
+        canHandle={
+          ["LA_USER", "LA_ADMIN"].includes(user.role) ||
+          (["SENCO", "HEADTEACHER", "DPO"].includes(user.role) && user.organisationId === pupil.tenantId)
+        }
+        canEscalate={["SENCO", "HEADTEACHER", "DPO", "SCHOOL_ADMIN"].includes(user.role) && user.organisationId === pupil.tenantId}
       />
 
       {showActions && (
