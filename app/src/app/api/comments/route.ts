@@ -3,6 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { requirePupilAccess, withAuthz } from "@/lib/authz";
 import { isParentPool } from "@/lib/rbac";
+import { cleanAudience, cleanText } from "@/lib/input";
 
 export async function POST(req: Request) {
   const user = await getSessionUser();
@@ -11,15 +12,19 @@ export async function POST(req: Request) {
     const body = await req.json().catch(() => ({}));
     const pupil = await requirePupilAccess(user, body.pupilId, "read");
     const family = isParentPool(user.role);
+    const text = cleanText(body.body);
+    if (!text) return NextResponse.json({ error: "BODY_REQUIRED" }, { status: 400 });
+    const audience = family ? "PARENT" : cleanAudience(body.audience, "STAFF");
+    if (!audience) return NextResponse.json({ error: "BAD_AUDIENCE" }, { status: 400 });
     const comment = await prisma.comment.create({
       data: {
         authorId: user.id,
         authorRole: user.role,
-        body: String(body.body || ""),
+        body: text,
         // Families always write to the parent audience and need approval.
-        audience: family ? "PARENT" : body.audience || "STAFF",
-        targetType: String(body.targetType || "Pupil"),
-        targetId: String(body.targetId || pupil.id),
+        audience,
+        targetType: "Pupil",
+        targetId: pupil.id,
         pupilId: pupil.id,
         tenantId: pupil.tenantId,
         approvalStatus: family ? "SUBMITTED" : "APPROVED",

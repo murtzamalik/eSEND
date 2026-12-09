@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { requirePupilAccess, withAuthz } from "@/lib/authz";
+import { cleanAudience, cleanText } from "@/lib/input";
 
 export async function POST(req: Request) {
   const user = await getSessionUser();
@@ -9,14 +10,18 @@ export async function POST(req: Request) {
   return withAuthz(async () => {
     const body = await req.json().catch(() => ({}));
     const pupil = await requirePupilAccess(user, body.pupilId, "record");
+    const text = cleanText(body.body);
+    if (!text) return NextResponse.json({ error: "BODY_REQUIRED" }, { status: 400 });
+    const audience = cleanAudience(body.audience, "SENCO_ONLY");
+    if (!audience) return NextResponse.json({ error: "BAD_AUDIENCE" }, { status: 400 });
     const obs = await prisma.observation.create({
       data: {
         pupilId: pupil.id,
         tenantId: pupil.tenantId,
         authorId: user.id,
         authorRole: user.role,
-        body: String(body.body || ""),
-        audience: body.audience || "SENCO_ONLY",
+        body: text,
+        audience,
         approvalStatus: "SUBMITTED",
         sensitiveReviewNeeded: Boolean(body.sensitive),
       },

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { assertPupilAccess } from "@/lib/permissions";
-import { canImportPlan, canManagePupils } from "@/lib/rbac";
+import { canImportPlan, canManagePupils, isParentPool } from "@/lib/rbac";
 import { homeForRole } from "@/lib/nav";
 import { displayName } from "@/lib/pupils";
 import { AccessDenied } from "@/components/ui/AccessDenied";
@@ -12,6 +12,7 @@ import { PupilAccessPanel } from "@/components/pupils/PupilAccessPanel";
 import { Badge, Card, Stat } from "@/components/ui/primitives";
 import { PupilActions } from "./ui";
 import { PlanVersions } from "@/components/pupils/PlanVersions";
+import { EvidenceTimeline } from "@/components/pupils/EvidenceTimeline";
 import type { ExtractedPlan } from "@/lib/ehcp-extract";
 /* Callers: /app/pupils/[id]. APIs: access panel → /api/pupils/:id/access. User: TA/Teacher visibility + per-pupil parents. */
 
@@ -144,6 +145,13 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
           )}
         </ul>
       </section>
+
+      <EvidenceTimeline
+        pupilId={id}
+        provisions={provisions.map((p) => ({ id: p.id, itemRef: p.itemRef }))}
+        canObserve={!isParentPool(user.role) && !["LA_USER", "LA_ADMIN"].includes(user.role)}
+        isFamily={isParentPool(user.role)}
+      />
 
       {showActions && (
         <PupilActions
