@@ -26,6 +26,7 @@ import { restrictedSectionsFor } from "@/lib/sections";
 import { DeliveryProgress } from "@/components/pupils/DeliveryProgress";
 import { PupilVoicePanel } from "@/components/pupils/PupilVoicePanel";
 import { MediaPanel } from "@/components/pupils/MediaPanel";
+import { RightsPanel } from "@/components/pupils/RightsPanel";
 import { pupilSummary } from "@/lib/pupil-summary";
 import { PlanAmendmentEditor } from "@/components/pupils/PlanAmendmentEditor";
 import { itemMarkers } from "@/lib/plan-changes";
@@ -170,6 +171,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
 
       <PupilAccessPanel pupilId={id} canManage={manageAccess} />
       {manageAccess && user.organisationId === pupil.tenantId && <DualRegistrationPanel pupilId={id} />}
+      <RightsPanel pupilId={id} canDecide={["SENCO", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId} />
       {["SENCO", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId && (
         <p className="text-sm">
           <a className="underline" href={`/api/pupils/${id}/transfer`}>

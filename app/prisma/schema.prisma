@@ -172,37 +172,42 @@ model Session {
 }
 
 model Pupil {
-  id               String             @id @default(cuid())
-  tenantId         String
-  homeSchool       Organisation       @relation("HomeSchool", fields: [tenantId], references: [id])
-  legalName        String
-  preferredName    String?
-  dateOfBirth      DateTime
-  upn              String?
-  admissionNumber  String?
-  sex              String?
-  yearGroup        String?
-  tutorGroup       String?
-  homeLanguage     String?
-  senStatus        String? // NONE | SEN_SUPPORT | EHCP
-  startDate        DateTime?
-  status           PupilStatus        @default(ACTIVE)
-  leftAt           DateTime?
-  createdAt        DateTime           @default(now())
-  updatedAt        DateTime           @updatedAt
-  assignments      PupilAssignment[]
-  parentLinks      ParentPupilLink[]
-  dualLinks        DualRegistration[]
-  plans            EhcpVersion[]
-  provisions       ProvisionItem[]
-  outcomes         Outcome[]
-  expectedSessions ExpectedSession[]
-  deliveryRecords  DeliveryRecord[]
-  observations     Observation[]
-  accessBlocks     AccessBlock[]
-  reviewPacks      ReviewPack[]
-  concerns         Concern[]
-  aboutMe          AboutMeProfile?
+  id                 String             @id @default(cuid())
+  tenantId           String
+  homeSchool         Organisation       @relation("HomeSchool", fields: [tenantId], references: [id])
+  legalName          String
+  preferredName      String?
+  dateOfBirth        DateTime
+  upn                String?
+  admissionNumber    String?
+  sex                String?
+  yearGroup          String?
+  tutorGroup         String?
+  homeLanguage       String?
+  senStatus          String? // NONE | SEN_SUPPORT | EHCP
+  startDate          DateTime?
+  status             PupilStatus        @default(ACTIVE)
+  leftAt             DateTime?
+  /// A9: who holds the rights once the pupil is over compulsory school age: PARENT (until decided),
+  /// YOUNG_PERSON, or REPRESENTATIVE (a parent acting for a young person who lacks capacity).
+  rightsHolder       String?
+  rightsDecidedAt    DateTime?
+  rightsDecisionJson Json?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  assignments        PupilAssignment[]
+  parentLinks        ParentPupilLink[]
+  dualLinks          DualRegistration[]
+  plans              EhcpVersion[]
+  provisions         ProvisionItem[]
+  outcomes           Outcome[]
+  expectedSessions   ExpectedSession[]
+  deliveryRecords    DeliveryRecord[]
+  observations       Observation[]
+  accessBlocks       AccessBlock[]
+  reviewPacks        ReviewPack[]
+  concerns           Concern[]
+  aboutMe            AboutMeProfile?
 
   @@unique([tenantId, upn])
   @@index([tenantId, status])
