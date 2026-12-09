@@ -32,7 +32,7 @@ beforeEach(() => {
   db.expectedSession.rows.length = 0;
   db.ehcpVersion.rows[0].status = "CURRENT";
   Object.assign(db.provisionItem.rows[0], { scheduleJson: null, assigneeUserId: null, recordingFrequency: "per_session", frequencyText: "twice weekly", wordingAsIssued: "Phonics", section: "F" });
-  db.user.rows.push({ id: "ot", role: "HEALTH_PROFESSIONAL", organisationId: null, identityPool: "professional", name: "OT" });
+  db.user.rows.push({ id: "ot", role: "HEALTH_PROFESSIONAL", organisationId: "schoolA", identityPool: "professional", name: "OT" });
 });
 
 describe("timetable and assignment (C1, C2, C3)", () => {
@@ -59,7 +59,7 @@ describe("timetable and assignment (C1, C2, C3)", () => {
     expect((await scheduleRoute.POST(post({ scheduleJson: weekly, assigneeUserId: "ot" }), p("provJamie"))).status).toBe(200);
     expect(db.pupilAssignment.rows.some((a) => a.userId === "ot" && a.pupilId === "jamie" && a.active)).toBe(true);
     db.provisionItem.rows.push({ id: "provOther", pupilId: "jamie", tenantId: "schoolA", planVersionId: "planJamie", itemRef: "F-002", assigneeUserId: "taA" });
-    as({ ...u.taA, id: "ot", role: "HEALTH_PROFESSIONAL", organisationId: null } as SessionUser);
+    as({ ...u.taA, id: "ot", role: "HEALTH_PROFESSIONAL", organisationId: "schoolA" } as SessionUser);
     const ok = await logRoute.POST(post({ pupilId: "jamie", provisionItemId: "provJamie", status: "DELIVERED", occurredAt: new Date(Date.now() - 3600_000).toISOString() }));
     expect(ok.status).toBe(200);
     const other = await logRoute.POST(post({ pupilId: "jamie", provisionItemId: "provOther", status: "DELIVERED" }));

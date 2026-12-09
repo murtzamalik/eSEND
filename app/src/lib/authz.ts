@@ -207,6 +207,14 @@ export async function requireAssignee(userId: string, pupil: Pupil) {
   const person = await prisma.user.findUnique({ where: { id: asId(userId) } });
   if (!person || person.accessRevokedAt) throw new AuthzError("INVALID_ASSIGNEE", 400);
   if (PROFESSIONAL_ROLES.includes(person.role)) {
+    // Only professionals already linked to this school: invited by it, or assigned to one of its pupils.
+    if (person.organisationId !== pupil.tenantId) {
+      const assigned = await prisma.pupilAssignment.findMany({ where: { userId: person.id, active: true } });
+      const linked = assigned.length
+        ? await prisma.pupil.findFirst({ where: { id: { in: assigned.map((a) => a.pupilId) }, tenantId: pupil.tenantId } })
+        : null;
+      if (!linked) throw new AuthzError("INVALID_ASSIGNEE", 400);
+    }
     await prisma.pupilAssignment.upsert({
       where: { pupilId_userId: { pupilId: pupil.id, userId: person.id } },
       create: { pupilId: pupil.id, userId: person.id, active: true },
@@ -217,6 +225,7 @@ export async function requireAssignee(userId: string, pupil: Pupil) {
   return requireSchoolStaff(person.id, pupil.tenantId);
 }
 
+const SENIOR_SCHOOL_ROLES: Role[] = ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN", "DPO"];
 const USER_ADMIN_ROLES: Role[] = ["SCHOOL_ADMIN", "SENCO", "LA_ADMIN", "SYSTEM_ADMIN"];
 
 /**
@@ -252,6 +261,10 @@ export async function requireCanAdministerUser(actor: SessionUser, targetUserId:
     return target;
   }
   if (target.organisationId !== actor.organisationId) throw forbidden();
+  // Senior school accounts are managed only by the headteacher or school admin, matching who may invite them.
+  if (SENIOR_SCHOOL_ROLES.includes(target.role) && actor.role !== "HEADTEACHER" && actor.role !== "SCHOOL_ADMIN") {
+    throw forbidden();
+  }
   return target;
 }
 

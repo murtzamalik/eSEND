@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { AuthzError, requireFamilyWrite, withAuthz } from "@/lib/authz";
+import { AuthzError, requireFamilyWrite, requirePupilAccess, withAuthz } from "@/lib/authz";
 import { cleanText } from "@/lib/input";
 import { writeAudit } from "@/lib/audit";
 
@@ -14,6 +14,8 @@ export async function POST(req: Request) {
     const c = await prisma.reviewContribution.findUnique({ where: { id: String(b.contributionId || "") } });
     if (!c || c.contributorUserId !== user.id) throw new AuthzError("NOT_FOUND", 404);
     const pack = await prisma.reviewPack.findUniqueOrThrow({ where: { id: c.reviewPackId } });
+    // Same pupil check as file uploads: a blocked or removed contributor cannot send.
+    await requirePupilAccess(user, pack.pupilId, "read");
     await requireFamilyWrite(user, pack.pupilId);
     if (pack.status === "FROZEN") throw new AuthzError("PACK_FROZEN", 409);
     const text = cleanText(b.body, 20_000);

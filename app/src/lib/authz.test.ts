@@ -5,7 +5,7 @@ import { seedTwoSchools } from "@/test/tenant-fixture";
 const db = createFakePrisma();
 vi.mock("@/lib/db", () => ({ prisma: db }));
 
-const { requirePupilAccess, requirePlanAccess, requireCanAdministerUser, requireDeliveryRecordAccess, listableTenantIds } =
+const { requirePupilAccess, requirePlanAccess, requireCanAdministerUser, requireAssignee, requireDeliveryRecordAccess, listableTenantIds } =
   await import("./authz");
 
 let u: ReturnType<typeof seedTwoSchools>;
@@ -103,6 +103,28 @@ describe("requireCanAdministerUser", () => {
     await denied(requireCanAdministerUser(u.taA, "taA"));
     await denied(requireCanAdministerUser(u.sencoA, "sysadmin"));
     await allowed(requireCanAdministerUser(u.sysadmin, "sencoB"));
+  });
+});
+
+describe("senior school accounts", () => {
+  it("a SENCo cannot manage the school admin or DPO; the school admin can", async () => {
+    await denied(requireCanAdministerUser(u.sencoA, "adminA"));
+    await denied(requireCanAdministerUser(u.sencoA, "dpoA"));
+    await allowed(requireCanAdministerUser(u.adminA, "dpoA"));
+    await allowed(requireCanAdministerUser(u.adminA, "sencoA"));
+  });
+});
+
+describe("requireAssignee", () => {
+  it("only accepts outside professionals already linked to the pupil's school", async () => {
+    type PupilArg = Parameters<typeof requireAssignee>[1];
+    const jamie = db.pupil.rows.find((p) => p.id === "jamie") as unknown as PupilArg;
+    const bea = db.pupil.rows.find((p) => p.id === "bea") as unknown as PupilArg;
+    db.user.rows.push({ ...u.taA, id: "otB", role: "EXTERNAL_PROFESSIONAL", organisationId: "schoolB", accessRevokedAt: null });
+    await expect(requireAssignee("otB", jamie)).rejects.toMatchObject({ code: "INVALID_ASSIGNEE" });
+    await requireAssignee("otB", bea);
+    db.pupilAssignment.rows.push({ id: "pa-otB", pupilId: "jamie", userId: "otB", active: true });
+    await expect(requireAssignee("otB", jamie)).resolves.toMatchObject({ id: "otB" });
   });
 });
 

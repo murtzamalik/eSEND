@@ -1,17 +1,21 @@
 import type { Metadata } from "next";
-import { Figtree, Sora } from "next/font/google";
+import localFont from "next/font/local";
 import "./globals.css";
 
-const display = Sora({
-  subsets: ["latin"],
+// Fonts are kept in the repo (variable Sora and Figtree, latin subset, SIL Open Font License) so the
+// build never has to download them from Google Fonts.
+const display = localFont({
+  src: "./fonts/sora-latin.woff2",
   variable: "--font-display",
-  weight: ["500", "600", "700"],
+  weight: "500 700",
+  display: "swap",
 });
 
-const body = Figtree({
-  subsets: ["latin"],
+const body = localFont({
+  src: "./fonts/figtree-latin.woff2",
   variable: "--font-body",
-  weight: ["400", "500", "600", "700"],
+  weight: "400 700",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
