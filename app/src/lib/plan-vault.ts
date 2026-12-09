@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { nextRef, resolveChanges } from "./plan-changes";
 import { assertCanMutatePlan, canImportPlan } from "./rbac";
 import { scanUpload, storeOriginal } from "./storage";
 import { carryOverSetup, regenerateForPupil, retireFutureSessions } from "./provision-setup";
@@ -112,7 +113,7 @@ export async function activatePlan(params: {
       data: {
         status: "CURRENT",
         issueDate: new Date(),
-        differsFromOriginal: params.differsFromOriginal || false,
+        differsFromOriginal: params.differsFromOriginal || plan.differsFromOriginal,
       },
     });
 
@@ -175,28 +176,22 @@ export async function issueAmendment(params: {
   reason: string;
   effectiveDate: Date;
   authorityRef?: string;
-  changes: Array<{ fieldRef: string; previousValue?: string; newValue: string }>;
-  draftOnly?: boolean;
+  changes: unknown;
 }) {
   assertCanMutatePlan(params.actorRole);
   if (!params.reason?.trim()) throw Object.assign(new Error("REASON_REQUIRED"), { code: "REASON_REQUIRED" });
+  if (Number.isNaN(params.effectiveDate.getTime())) throw Object.assign(new Error("INVALID_EFFECTIVE_DATE"), { code: "INVALID_EFFECTIVE_DATE" });
 
   const current = await prisma.ehcpVersion.findFirst({
     where: { pupilId: params.pupilId, status: "CURRENT" },
     orderBy: { versionNumber: "desc" },
   });
   if (!current) throw Object.assign(new Error("NO_CURRENT_PLAN"), { code: "NO_CURRENT_PLAN" });
+  const changes = await resolveChanges(current.id, params.changes);
 
-  if (params.draftOnly) {
-    return { draft: true, changes: params.changes };
-  }
-
-  const stampedAt = new Date(); // server clock — never client
+  const stampedAt = new Date(); // server clock, never client
   const next = await prisma.$transaction(async (tx) => {
-    await tx.ehcpVersion.update({
-      where: { id: current.id },
-      data: { status: "SUPERSEDED" },
-    });
+    await tx.ehcpVersion.update({ where: { id: current.id }, data: { status: "SUPERSEDED" } });
     const created = await tx.ehcpVersion.create({
       data: {
         pupilId: params.pupilId,
@@ -205,10 +200,12 @@ export async function issueAmendment(params: {
         status: "CURRENT",
         ehcpReference: current.ehcpReference,
         localAuthority: current.localAuthority,
+        planStartDate: current.planStartDate,
         originalFileKey: current.originalFileKey,
         checksumSha256: current.checksumSha256,
         previousVersionId: current.id,
         extractedJson: current.extractedJson == null ? undefined : (current.extractedJson as object),
+        differsFromOriginal: current.differsFromOriginal,
         reasonForChange: params.reason,
         effectiveDate: params.effectiveDate,
         amendedById: params.actorId,
@@ -216,27 +213,14 @@ export async function issueAmendment(params: {
         issueDate: stampedAt,
       },
     });
-    for (const c of params.changes) {
-      await tx.planAmendment.create({
-        data: {
-          planVersionId: created.id,
-          fieldRef: c.fieldRef,
-          previousValue: c.previousValue,
-          newValue: c.newValue,
-          reason: params.reason,
-          effectiveDate: params.effectiveDate,
-          stampedAt,
-          stampedById: params.actorId,
-          stampedByRole: params.actorRole,
-          organisationName: params.organisationName,
-          authorityRef: params.authorityRef,
-        },
-      });
-    }
-    // Copy provisions with possible frequency updates
     const provisions = await tx.provisionItem.findMany({ where: { planVersionId: current.id } });
+    const removed = (target: string, ref: string) => changes.some((c) => c.target === target && c.op === "remove" && c.itemRef === ref);
+    const edit = (target: string, ref: string, field: string) =>
+      changes.find((c) => c.target === target && c.op === "change" && c.itemRef === ref && c.field === field)?.newValue;
     for (const p of provisions) {
-      const change = params.changes.find((c) => c.fieldRef.includes(p.itemRef));
+      if (removed("provision", p.itemRef)) continue;
+      const wording = edit("provision", p.itemRef, "wording");
+      const frequency = edit("provision", p.itemRef, "frequency");
       await tx.provisionItem.create({
         data: {
           pupilId: p.pupilId,
@@ -244,15 +228,80 @@ export async function issueAmendment(params: {
           tenantId: p.tenantId,
           section: p.section,
           itemRef: p.itemRef,
-          wordingAsIssued: p.wordingAsIssued,
-          frequencyText: change?.newValue || p.frequencyText,
-          providedByText: p.providedByText,
+          wordingAsIssued: wording ?? p.wordingAsIssued,
+          frequencyText: frequency ?? p.frequencyText,
+          providedByText: edit("provision", p.itemRef, "provider") ?? p.providedByText,
           isSchoolOnly: p.isSchoolOnly,
           assigneeUserId: p.assigneeUserId,
           oversightUserId: p.oversightUserId,
           scheduleJson: p.scheduleJson == null ? undefined : (p.scheduleJson as object),
           scheduleEffective: params.effectiveDate,
-          recordingFrequency: p.recordingFrequency,
+          recordingFrequency: frequency ? (/as needed/i.test(frequency) ? "as_needed" : "per_session") : p.recordingFrequency,
+        },
+      });
+    }
+    const refs = provisions.map((p) => p.itemRef);
+    for (const c of changes.filter((c) => c.target === "provision" && c.op === "add")) {
+      const itemRef = nextRef(c.section || "F", refs);
+      refs.push(itemRef);
+      c.itemRef = itemRef;
+      c.fieldRef = `${itemRef}.add`;
+      await tx.provisionItem.create({
+        data: {
+          pupilId: params.pupilId,
+          planVersionId: created.id,
+          tenantId: current.tenantId,
+          section: c.section || "F",
+          itemRef,
+          wordingAsIssued: c.newValue!,
+          frequencyText: c.frequency,
+          providedByText: c.provider,
+          recordingFrequency: /as needed/i.test(c.frequency || "") ? "as_needed" : "per_session",
+        },
+      });
+    }
+
+    // Outcomes move to the new version with their measures; school-set targets are kept.
+    const outcomes = await tx.outcome.findMany({ where: { planVersionId: current.id } });
+    const outRefs = outcomes.map((o) => o.itemRef);
+    for (const o of outcomes) {
+      if (removed("outcome", o.itemRef)) continue;
+      await tx.outcome.create({
+        data: {
+          pupilId: o.pupilId,
+          planVersionId: created.id,
+          tenantId: o.tenantId,
+          itemRef: o.itemRef,
+          wording: edit("outcome", o.itemRef, "wording") ?? o.wording,
+          baseline: o.baseline,
+          target: o.target,
+          measureMethod: o.measureMethod,
+          evidenceRequired: o.evidenceRequired,
+          reviewDate: o.reviewDate,
+        },
+      });
+    }
+    for (const c of changes.filter((c) => c.target === "outcome" && c.op === "add")) {
+      const itemRef = nextRef("E", outRefs);
+      outRefs.push(itemRef);
+      c.itemRef = itemRef;
+      c.fieldRef = `${itemRef}.add`;
+      await tx.outcome.create({ data: { pupilId: params.pupilId, planVersionId: created.id, tenantId: current.tenantId, itemRef, wording: c.newValue! } });
+    }
+    for (const c of changes) {
+      await tx.planAmendment.create({
+        data: {
+          planVersionId: created.id,
+          fieldRef: c.fieldRef,
+          previousValue: c.previousValue,
+          newValue: c.op === "remove" ? null : c.newValue,
+          reason: params.reason,
+          effectiveDate: params.effectiveDate,
+          stampedAt,
+          stampedById: params.actorId,
+          stampedByRole: params.actorRole,
+          organisationName: params.organisationName,
+          authorityRef: params.authorityRef,
         },
       });
     }
@@ -272,7 +321,7 @@ export async function issueAmendment(params: {
     action: "PLAN_AMEND_ISSUE",
     entityType: "EhcpVersion",
     entityId: next.id,
-    after: { stampedAt, reason: params.reason, effectiveDate: params.effectiveDate },
+    after: { stampedAt, reason: params.reason, effectiveDate: params.effectiveDate, changes: changes.length },
   });
 
   return next;

@@ -3,7 +3,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { assertPupilAccess } from "@/lib/permissions";
-import { canImportPlan, canManagePupils, isParentPool } from "@/lib/rbac";
+import { canAmendPlan, canImportPlan, canManagePupils, isParentPool } from "@/lib/rbac";
 import { homeForRole } from "@/lib/nav";
 import { displayName } from "@/lib/pupils";
 import { AccessDenied } from "@/components/ui/AccessDenied";
@@ -19,6 +19,8 @@ import { AboutMe } from "@/components/pupils/AboutMe";
 import { ProvisionSetup, type SetupItem } from "@/components/pupils/ProvisionSetup";
 import { OutcomeMeasures } from "@/components/pupils/OutcomeMeasures";
 import { ConcernsPanel } from "@/components/pupils/ConcernsPanel";
+import { PlanAmendmentEditor } from "@/components/pupils/PlanAmendmentEditor";
+import { itemMarkers } from "@/lib/plan-changes";
 import { ReviewsPanel, type ContributorOption } from "@/components/pupils/ReviewsPanel";
 import { deliverySetupPrompts, scheduleDiffersFromPlan } from "@/lib/setup-prompts";
 import { CONCERN_LABELS, CONCERN_TYPES, mayRaise } from "@/lib/concerns";
@@ -107,6 +109,9 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
   const outcomeRows = currentPlan ? await prisma.outcome.findMany({ where: { pupilId: id, planVersionId: currentPlan.id } }) : [];
   const outcomeOptions = outcomeRows.map((o) => ({ id: o.id, itemRef: o.itemRef }));
   const isSenco = user.role === "SENCO" && user.organisationId === pupil.tenantId;
+  const markers = currentPlan ? await itemMarkers(currentPlan.id, currentPlan.extractedJson) : { amended: {}, corrected: [] as string[] };
+  const markersFor = (ref: string | null) => (ref ? { amended: (markers.amended as Record<string, { at: string; reason: string }>)[ref] ?? null, corrected: markers.corrected.includes(ref) } : undefined);
+  const laAmends = canAmendPlan(user.role) && Boolean(currentPlan);
   const setupPrompts =
     ["SENCO", "SCHOOL_ADMIN", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId
       ? await deliverySetupPrompts(id)
@@ -177,6 +182,14 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         </Card>
       )}
 
+      {laAmends && (
+        <PlanAmendmentEditor
+          pupilId={id}
+          provisions={provisions.filter((p) => !p.isSchoolOnly).map((p) => ({ itemRef: p.itemRef, wording: p.wordingAsIssued, frequency: p.frequencyText, provider: p.providedByText }))}
+          outcomes={outcomeRows.map((o) => ({ itemRef: o.itemRef, wording: o.wording }))}
+        />
+      )}
+
       <ProvisionSetup
         pupilId={id}
         canEdit={isSenco}
@@ -191,6 +204,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
           schedule: (p.scheduleJson as SetupItem["schedule"]) ?? null,
           asNeeded: p.recordingFrequency === "as_needed",
           differs: family ? null : scheduleDiffersFromPlan(p),
+          markers: markersFor(p.itemRef),
         }))}
       />
 
@@ -205,6 +219,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
           measureMethod: o.measureMethod,
           evidenceRequired: o.evidenceRequired,
           reviewDate: o.reviewDate?.toISOString() ?? null,
+          markers: markersFor(o.itemRef),
         }))}
       />
 

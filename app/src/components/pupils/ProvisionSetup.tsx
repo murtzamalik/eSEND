@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Badge, Button, Card } from "@/components/ui/primitives";
+import { ItemMarkers, type Markers } from "./ItemMarkers";
 
 type Schedule = { daysOfWeek: number[]; startHour: number; startMinute: number; durationMinutes: number };
 export type SetupItem = {
@@ -15,6 +16,7 @@ export type SetupItem = {
   schedule: Schedule | null;
   asNeeded: boolean;
   differs: { planned: number; scheduled: number } | null;
+  markers?: Markers;
 };
 type Person = { id: string; name: string; role: string };
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri"];
@@ -61,6 +63,7 @@ export function ProvisionSetup({ pupilId, items, canEdit }: { pupilId: string; i
             <Card className="p-4 text-sm">
               <p className="font-semibold">
                 {p.itemRef} <span className="font-normal text-[var(--ink-muted)]">{p.wording}</span>
+                <ItemMarkers {...p.markers} />
               </p>
               {p.frequencyText && <p className="mt-1 text-[var(--ink-muted)]">Plan: {p.frequencyText}</p>}
               <p className="mt-1">

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Button, Card } from "@/components/ui/primitives";
+import { ItemMarkers, type Markers } from "./ItemMarkers";
 
 export type OutcomeRow = {
   id: string;
@@ -12,6 +13,7 @@ export type OutcomeRow = {
   measureMethod: string | null;
   evidenceRequired: string | null;
   reviewDate: string | null;
+  markers?: Markers;
 };
 const FIELDS: [keyof OutcomeRow, string][] = [
   ["baseline", "Baseline"],
@@ -62,6 +64,7 @@ function Outcome({ o, canEdit }: { o: OutcomeRow; canEdit: boolean }) {
     <Card className="space-y-2 p-4 text-sm">
       <p className="font-semibold">
         {o.itemRef} <span className="font-normal">{o.wording}</span>
+        <ItemMarkers {...o.markers} />
       </p>
       {!edit ? (
         <dl className="grid gap-x-4 gap-y-1 sm:grid-cols-2">

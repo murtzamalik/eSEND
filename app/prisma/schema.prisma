@@ -647,3 +647,23 @@ model CoverArrangement {
   @@index([coverUserId, endedAt])
   @@index([absentUserId, endedAt])
 }
+
+/// LA amendment being prepared (J1). Visible only to LA users with plan access until issued.
+model PlanAmendmentDraft {
+  id               String    @id @default(cuid())
+  pupilId          String
+  tenantId         String
+  basedOnVersionId String
+  changesJson      Json
+  reason           String?
+  effectiveDate    DateTime?
+  authorityRef     String?
+  status           String    @default("DRAFT")
+  issuedVersionId  String?
+  createdById      String
+  updatedById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([pupilId, status])
+}

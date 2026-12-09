@@ -7,19 +7,76 @@ import type { ExtractedPlan } from "@/lib/ehcp-extract";
 type PendingPlan = { id: string; versionNumber: number; extracted: ExtractedPlan | null };
 
 const CONFIDENCE_TONE = { high: "ok", medium: "warn", low: "danger" } as const;
+type Corrected = ExtractedPlan & { corrections?: { itemRef: string; field: string; from: string | null; to: string }[] };
+
+/** B5: correct one value that was misread from the plan document. */
+function Correct({
+  planId,
+  target,
+  itemRef,
+  fields,
+  onDone,
+}: {
+  planId: string;
+  target: "provision" | "outcome";
+  itemRef: string;
+  fields: [string, string, string | undefined][];
+  onDone: (x: ExtractedPlan) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [err, setErr] = useState<string | null>(null);
+  if (!open) return <button className="text-xs underline" onClick={() => setOpen(true)}>Correct</button>;
+  return (
+    <div className="mt-1 space-y-1">
+      {fields.map(([key, label, current]) => (
+        <input
+          key={key}
+          className="w-full rounded-md border border-[var(--line)] bg-white px-2 py-1 text-xs"
+          placeholder={label}
+          defaultValue={current ?? ""}
+          onChange={(e) => setVals({ ...vals, [key]: e.target.value })}
+        />
+      ))}
+      <Button
+        size="sm"
+        onClick={async () => {
+          let latest: ExtractedPlan | null = null;
+          for (const [key, value] of Object.entries(vals)) {
+            const res = await fetch(`/api/plans/${planId}/extracted`, {
+              method: "PATCH",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ target, itemRef, field: key, value }),
+            });
+            const d = await res.json().catch(() => ({}));
+            if (!res.ok) return setErr(String(d.error ?? res.status).replace(/_/g, " ").toLowerCase());
+            latest = d.extracted;
+          }
+          if (latest) onDone(latest);
+          setOpen(false);
+        }}
+      >
+        Save correction
+      </Button>
+      {err && <p className="text-xs text-red-700">{err}</p>}
+    </div>
+  );
+}
 
 function PlanReview({
   plan,
   busy,
   onActivate,
+  onCorrected,
 }: {
   plan: PendingPlan;
   busy: boolean;
   onActivate: (differs: boolean) => void;
+  onCorrected: (x: ExtractedPlan) => void;
 }) {
   const [checked, setChecked] = useState(false);
   const [differs, setDiffers] = useState(false);
-  const x = plan.extracted;
+  const x = plan.extracted as Corrected | null;
   if (!x) return null;
   return (
     <div className="space-y-4 rounded-xl border border-[var(--line)] bg-white/70 p-4 text-sm">
@@ -70,7 +127,16 @@ function PlanReview({
               {x.provisions.map((p) => (
                 <tr key={p.itemRef} className="border-t border-[var(--line)] align-top">
                   <td className="py-1 pr-2 font-medium">{p.itemRef}</td>
-                  <td className="py-1 pr-2">{p.wording}</td>
+                  <td className="py-1 pr-2">
+                    {p.wording}
+                    <Correct
+                      planId={plan.id}
+                      target="provision"
+                      itemRef={p.itemRef}
+                      fields={[["wording", "Wording", p.wording], ["frequency", "Frequency", p.frequencyText], ["provider", "Provided by", p.providedByText]]}
+                      onDone={onCorrected}
+                    />
+                  </td>
                   <td className="py-1 pr-2">{p.frequencyText || "—"}</td>
                   <td className="py-1">{p.providedByText || "—"}</td>
                 </tr>
@@ -88,10 +154,23 @@ function PlanReview({
             <li key={o.itemRef}>
               <span className="font-medium">{o.itemRef}</span> {o.wording}
               {o.measureMethod && <span className="text-[var(--ink-muted)]"> · measured by {o.measureMethod}</span>}
+              <Correct planId={plan.id} target="outcome" itemRef={o.itemRef} fields={[["wording", "Wording", o.wording]]} onDone={onCorrected} />
             </li>
           ))}
         </ul>
       </div>
+      {!!x.corrections?.length && (
+        <div className="rounded-lg bg-sky-50 p-2 text-xs">
+          <p className="font-medium">Corrections made to the extracted copy (the plan will be marked as differing from the original document):</p>
+          <ul className="list-disc pl-5">
+            {x.corrections.map((c, i) => (
+              <li key={i}>
+                {c.itemRef} {c.field}: &ldquo;{c.from ?? "blank"}&rdquo; to &ldquo;{c.to}&rdquo;
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <label className="flex items-start gap-2">
         <input type="checkbox" className="mt-1" checked={checked} onChange={(e) => setChecked(e.target.checked)} />
         <span>I have checked every item above against the original plan document.</span>
@@ -179,7 +258,7 @@ export function PupilActions({
           </Button>
         </div>
       )}
-      {canImport && pending && <PlanReview plan={pending} busy={busy} onActivate={(d) => void activate(d)} />}
+      {canImport && pending && <PlanReview plan={pending} busy={busy} onActivate={(d) => void activate(d)} onCorrected={(x) => setPending({ ...pending, extracted: x })} />}
       {msg && <p className="text-sm text-[var(--ink-muted)]">{msg}</p>}
     </Card>
   );
