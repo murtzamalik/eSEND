@@ -3,6 +3,7 @@ import { prisma } from "./db";
 import type { SessionUser } from "./auth";
 import { isParentPool } from "./rbac";
 import { reasonLabel } from "./delivery-reasons";
+import { ratingLabel } from "./ratings";
 import { canSeeConcern } from "./concerns";
 
 export const TIMELINE_TYPES = ["delivery", "observation", "rating", "comment", "report", "concern"] as const;
@@ -138,7 +139,7 @@ export async function buildTimeline(
       outcomeRef: outRef.get(r.outcomeId) ?? null,
       status: r.status,
       audience: null,
-      summary: `Rating: ${r.rating} (evidence: ${r.evidenceRef})`,
+      summary: `Rating: ${ratingLabel(r.rating)} (evidence: ${r.evidenceRef})`,
     });
   }
   for (const c of comments) {

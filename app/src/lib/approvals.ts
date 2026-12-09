@@ -1,6 +1,7 @@
 import type { Role } from "@prisma/client";
 import { prisma } from "./db";
 import { writeAudit } from "./audit";
+import { ratingLabel } from "./ratings";
 import type { SessionUser } from "./auth";
 import { AuthzError, PROFESSIONAL_ROLES } from "./authz";
 import { isParentPool } from "./rbac";
@@ -68,7 +69,7 @@ export async function approvalQueue(tenantId: string): Promise<QueueItem[]> {
   for (const r of ratings) {
     const o = outcomes.find((x) => x.id === r.outcomeId)!;
     const a = who(r.proposedById);
-    items.push({ kind: "rating", id: r.id, pupilId: o.pupilId, pupilName: name.get(o.pupilId) ?? "", authorName: a?.name ?? null, authorRole: a?.role ?? null, summary: `${o.itemRef}: ${r.rating.replace(/_/g, " ").toLowerCase()} (evidence: ${r.evidenceRef})`, createdAt: r.createdAt, sensitive: thirdParty(a?.role), why: thirdParty(a?.role) ? "Written by someone outside the school staff" : null });
+    items.push({ kind: "rating", id: r.id, pupilId: o.pupilId, pupilName: name.get(o.pupilId) ?? "", authorName: a?.name ?? null, authorRole: a?.role ?? null, summary: `${o.itemRef}: ${ratingLabel(r.rating)} (evidence: ${r.evidenceRef})`, createdAt: r.createdAt, sensitive: thirdParty(a?.role), why: thirdParty(a?.role) ? "Written by someone outside the school staff" : null });
   }
   return items.sort((a, b) => Number(b.sensitive) - Number(a.sensitive) || a.createdAt.getTime() - b.createdAt.getTime());
 }

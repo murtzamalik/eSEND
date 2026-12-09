@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Button, Card } from "@/components/ui/primitives";
+import { ratingLabel } from "@/lib/ratings";
 
 type Contribution = { id: string; contributor: string; kind: string; dueDate: string | null; receivedAt: string | null; status: string; body: string | null };
 type Snapshot = {
@@ -291,7 +292,7 @@ function SnapshotView({ s }: { s: Snapshot }) {
         ))}
         {s.outcomes?.map((o) => (
           <p key={o.ref}>
-            <strong>{o.ref}</strong> {o.wording}: {o.latestRating ? `latest rating ${o.latestRating.replace(/_/g, " ").toLowerCase()}` : "no rating yet"}
+            <strong>{o.ref}</strong> {o.wording}: {o.latestRating ? `latest rating: ${ratingLabel(o.latestRating)}` : "no rating yet"}
           </p>
         ))}
         {!!s.unrecordedSessions && <p>Sessions with no record: {s.unrecordedSessions}</p>}
