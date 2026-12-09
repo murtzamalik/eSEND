@@ -90,3 +90,12 @@ export async function scanUpload(bytes: Buffer, env: NodeJS.ProcessEnv = process
   if (env.NODE_ENV === "production") return { clean: false, engine: "no-scanner-configured" };
   return { clean: !bytes.toString("latin1").includes(EICAR), engine: "dev-eicar-check" };
 }
+
+/** Remove a stored file during approved disposal (K9). Missing files are ignored. */
+export async function deleteStored(key: string) {
+  const { rm } = await import("fs/promises");
+  const base = path.resolve(root());
+  const full = path.resolve(base, key);
+  if (!full.startsWith(base + path.sep)) throw new Error("INVALID_STORAGE_KEY");
+  await rm(full, { force: true });
+}

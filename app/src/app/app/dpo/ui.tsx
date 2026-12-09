@@ -212,3 +212,110 @@ function BreachRow({ b, onChange }: { b: Breach; onChange: () => void }) {
     </Card>
   );
 }
+
+type Retention = {
+  due: { years: number; pupils: { pupilId: string; name: string; dueAt: string; blockedBy: string[] }[]; withdrawnMedia: number };
+  requests: { id: string; scope: string; pupilId: string | null; reason: string; status: string; proposedById: string; createdAt: string; certificateId: string | null }[];
+  certificates: { id: string; scope: string; createdAt: string; detailsJson: Record<string, unknown> }[];
+  me: string;
+};
+
+/** K9: records past their retention period, two-person disposal, and certificates. */
+export function RetentionReview() {
+  const [data, setData] = useState<Retention | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    const r = await fetch("/api/dpo/retention");
+    if (r.ok) setData(await r.json());
+  }, []);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  const act = async (body: Record<string, unknown>, ok: string) => {
+    const r = await post("/api/dpo/retention", body);
+    const j = await r.json().catch(() => ({}));
+    setMsg(r.ok ? ok : String(j.error ?? r.status).replace(/_/g, " ").toLowerCase());
+    void load();
+  };
+  if (!data) return null;
+  const name = (id: string | null) => data.due.pupils.find((p) => p.pupilId === id)?.name ?? "a former pupil";
+  return (
+    <section className="space-y-3">
+      <h2 className="font-display text-lg font-semibold">Retention and disposal</h2>
+      <p className="text-sm text-[var(--ink-muted)]">
+        Records are kept until the pupil&apos;s date of birth plus {data.due.years} years, and only after they have left. This is a placeholder period until your retention schedule is agreed. Nothing is deleted without a second person approving.
+      </p>
+      <Card className="space-y-2 p-3 text-sm">
+        <h3 className="font-medium">Due now</h3>
+        {data.due.pupils.length === 0 && data.due.withdrawnMedia === 0 && <p className="text-[var(--ink-muted)]">Nothing is due.</p>}
+        {data.due.pupils.map((p) => (
+          <div key={p.pupilId} className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {p.name} · due {d(p.dueAt)}
+            </span>
+            {p.blockedBy.length ? (
+              <Badge tone="warn">{p.blockedBy.join(", ").replace(/_/g, " ").toLowerCase()}</Badge>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => void act({ action: "propose", scope: "PUPIL_RECORD", pupilId: p.pupilId, reason: "Retention period ended" }, "Proposed. Another person must approve it.")}>
+                Propose disposal
+              </Button>
+            )}
+          </div>
+        ))}
+        {data.due.withdrawnMedia > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>{data.due.withdrawnMedia} photos or samples whose consent was withdrawn</span>
+            <Button size="sm" variant="secondary" onClick={() => void act({ action: "propose", scope: "WITHDRAWN_MEDIA", reason: "Consent withdrawn" }, "Proposed. Another person must approve it.")}>
+              Propose disposal
+            </Button>
+          </div>
+        )}
+      </Card>
+      {data.requests.filter((r) => r.status === "PROPOSED").map((r) => (
+        <Card key={r.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
+          <span>
+            Dispose of {r.scope === "PUPIL_RECORD" ? `the record of ${name(r.pupilId)}` : "withdrawn-consent media"} · proposed {d(r.createdAt)}
+          </span>
+          {r.proposedById === data.me ? (
+            <Badge tone="neutral">waiting for a second person</Badge>
+          ) : (
+            <span className="flex gap-2">
+              <Button size="sm" onClick={() => confirm("This permanently deletes these records and cannot be undone. Continue?") && void act({ action: "approve", id: r.id }, "Done. A certificate has been issued.")}>
+                Approve and delete
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => void act({ action: "reject", id: r.id }, "Rejected.")}>
+                Reject
+              </Button>
+            </span>
+          )}
+        </Card>
+      ))}
+      {data.certificates.length > 0 && (
+        <Card className="p-3 text-sm">
+          <h3 className="mb-1 font-medium">Deletion certificates</h3>
+          <ul className="space-y-1">
+            {data.certificates.map((c) => (
+              <li key={c.id}>
+                {d(c.createdAt)} · {c.scope === "PUPIL_RECORD" ? "pupil record" : "media"} · {String(c.detailsJson.rule ?? "")} ·{" "}
+                <button
+                  className="underline"
+                  onClick={() => {
+                    const url = URL.createObjectURL(new Blob([JSON.stringify({ certificateId: c.id, ...c.detailsJson }, null, 2)], { type: "application/json" }));
+                    const a = document.createElement("a");
+                    a.href = url;
+                    a.download = `deletion-certificate-${c.id}.json`;
+                    a.click();
+                    URL.revokeObjectURL(url);
+                  }}
+                >
+                  download
+                </button>
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
+      {msg && <p className="text-xs text-[var(--ink-muted)]">{msg}</p>}
+    </section>
+  );
+}

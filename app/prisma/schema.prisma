@@ -788,3 +788,21 @@ model Attachment {
 
   @@index([pupilId, kind])
 }
+
+/// K9: a proposal to dispose of records whose retention period has ended. Two people: one proposes,
+/// another approves. Nothing is deleted until approved, and never while a legal hold or open SAR applies.
+model DisposalRequest {
+  id            String    @id @default(cuid())
+  tenantId      String
+  scope         String // PUPIL_RECORD or WITHDRAWN_MEDIA
+  pupilId       String?
+  reason        String
+  status        String    @default("PROPOSED") // PROPOSED, DONE, REJECTED
+  proposedById  String
+  decidedById   String?
+  decidedAt     DateTime?
+  certificateId String?
+  createdAt     DateTime  @default(now())
+
+  @@index([tenantId, status])
+}

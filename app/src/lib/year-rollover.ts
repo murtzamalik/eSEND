@@ -46,7 +46,7 @@ export async function applyRollover(actor: SessionUser, finalYear: string, endAs
   const skipped: string[] = [];
   for (const p of plan) {
     if (p.leaver) {
-      await prisma.pupil.update({ where: { id: p.pupilId }, data: { status: "LEFT" } });
+      await prisma.pupil.update({ where: { id: p.pupilId }, data: { status: "LEFT", leftAt: new Date() } });
       left++;
     } else if (p.to) {
       await prisma.pupil.update({ where: { id: p.pupilId }, data: { yearGroup: p.to } });

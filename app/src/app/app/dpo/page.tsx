@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { homeForRole } from "@/lib/nav";
 import { AccessDenied } from "@/components/ui/AccessDenied";
-import { Breaches, Sars } from "./ui";
+import { Breaches, RetentionReview, Sars } from "./ui";
 
 export default async function DpoPage() {
   const user = await getSessionUser();
@@ -19,6 +19,7 @@ export default async function DpoPage() {
       </div>
       <Sars />
       <Breaches />
+      <RetentionReview />
     </div>
   );
 }
