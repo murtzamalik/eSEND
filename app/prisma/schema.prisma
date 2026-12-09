@@ -128,6 +128,8 @@ model User {
   accessRevokedAt     DateTime?
   accessExpiresAt     DateTime?
   identityPool        String             @default("professional")
+  /// A3: plan sections (letters A-K) this person may not see, set by the headteacher or school admin.
+  restrictedSections  Json?
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
   sessions            Session[]
@@ -206,12 +208,16 @@ model Pupil {
 }
 
 model DualRegistration {
-  id            String   @id @default(cuid())
-  pupilId       String
-  pupil         Pupil    @relation(fields: [pupilId], references: [id])
-  otherTenantId String
-  label         String?
-  createdAt     DateTime @default(now())
+  id              String    @id @default(cuid())
+  pupilId         String
+  pupil           Pupil     @relation(fields: [pupilId], references: [id])
+  otherTenantId   String
+  label           String?
+  /// A10: what leaders and staff at the second school may do: READ, or RECORD (also add notes and session records).
+  secondSchoolMay String    @default("READ")
+  createdById     String?
+  endedAt         DateTime?
+  createdAt       DateTime  @default(now())
 }
 
 model PupilAssignment {
@@ -235,6 +241,8 @@ model ParentPupilLink {
   hasParentalResponsibility Boolean @default(true)
   label                     String?
   rightsHolder              Boolean @default(false)
+  /// A8: FULL (read, comment, contribute) or VIEW_ONLY (read only). Decided by the home school.
+  access                    String  @default("FULL")
 }
 
 model AccessBlock {

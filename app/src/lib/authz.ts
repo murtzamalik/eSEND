@@ -114,12 +114,13 @@ export async function requirePupilAccess(
   });
   if (assignment) return pupil;
 
-  // Dual registration: leaders at the other registered school get access.
+  // Dual registration (A10): leaders at the other registered school may read; they may also record
+  // only if the home school allowed it. Plan work and home-school decisions stay with the home school.
   if (!home && user.organisationId && HOME_LEAD_ROLES.includes(user.role)) {
     const dual = await prisma.dualRegistration.findFirst({
-      where: { pupilId, otherTenantId: user.organisationId },
+      where: { pupilId, otherTenantId: user.organisationId, endedAt: null },
     });
-    if (dual) return pupil;
+    if (dual && (mode === "read" || (mode === "record" && dual.secondSchoolMay === "RECORD"))) return pupil;
   }
 
   throw forbidden();
@@ -264,6 +265,20 @@ export async function blockedPupilIds(userId: string): Promise<string[]> {
 /** Roles that browse their whole school's (or LA's) pupil list; everyone else sees assigned pupils only (A2). */
 export function listsWholeSchool(role: Role) {
   return HOME_LEAD_ROLES.includes(role) || isLaRole(role);
+}
+
+/** A10: pupils dual-registered at the caller's school, for its leaders' pupil list. */
+export async function dualPupilIds(user: SessionUser): Promise<string[]> {
+  if (!user.organisationId || isLaRole(user.role) || !HOME_LEAD_ROLES.includes(user.role)) return [];
+  const rows = await prisma.dualRegistration.findMany({ where: { otherTenantId: user.organisationId, endedAt: null } });
+  return rows.map((r) => r.pupilId);
+}
+
+/** A8: a family member may comment, raise concerns or contribute only with FULL access for this pupil. */
+export async function requireFamilyWrite(user: SessionUser, pupilId: string) {
+  if (!isParentPool(user.role)) return;
+  const link = await prisma.parentPupilLink.findFirst({ where: { pupilId, parentUserId: user.id } });
+  if (!link || (link.access ?? "FULL") !== "FULL") throw forbidden("VIEW_ONLY");
 }
 
 export async function listableTenantIds(user: SessionUser): Promise<string[]> {

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { AuthzError, requirePupilAccess, withAuthz } from "@/lib/authz";
+import { AuthzError, requireFamilyWrite, requirePupilAccess, withAuthz } from "@/lib/authz";
 import { isParentPool } from "@/lib/rbac";
 import { cleanText } from "@/lib/input";
 import { notifyApprovers } from "@/lib/notify";
@@ -33,6 +33,7 @@ export async function POST(req: Request) {
     const b = await req.json().catch(() => ({}));
     const family = isParentPool(user.role);
     const pupil = await requirePupilAccess(user, b.pupilId, family ? "read" : "record");
+    await requireFamilyWrite(user, pupil.id);
     const body = cleanText(b.body, 5000);
     if (!body) throw new AuthzError("BODY_REQUIRED", 400);
     const method = VOICE_METHODS.includes(b.method) ? b.method : null;

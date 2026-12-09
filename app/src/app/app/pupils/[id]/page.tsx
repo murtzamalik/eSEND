@@ -19,6 +19,9 @@ import { AboutMe } from "@/components/pupils/AboutMe";
 import { ProvisionSetup, type SetupItem } from "@/components/pupils/ProvisionSetup";
 import { OutcomeMeasures } from "@/components/pupils/OutcomeMeasures";
 import { ConcernsPanel } from "@/components/pupils/ConcernsPanel";
+import { PlanSections } from "@/components/pupils/PlanSections";
+import { DualRegistrationPanel } from "@/components/pupils/DualRegistrationPanel";
+import { restrictedSectionsFor } from "@/lib/sections";
 import { DeliveryProgress } from "@/components/pupils/DeliveryProgress";
 import { PupilVoicePanel } from "@/components/pupils/PupilVoicePanel";
 import { pupilSummary } from "@/lib/pupil-summary";
@@ -115,6 +118,8 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
   const markers = currentPlan ? await itemMarkers(currentPlan.id, currentPlan.extractedJson) : { amended: {}, corrected: [] as string[] };
   const markersFor = (ref: string | null) => (ref ? { amended: (markers.amended as Record<string, { at: string; reason: string }>)[ref] ?? null, corrected: markers.corrected.includes(ref) } : undefined);
   const laAmends = canAmendPlan(user.role) && Boolean(currentPlan);
+  const hiddenSections = await restrictedSectionsFor(user);
+  const planSections = ((currentPlan?.extractedJson as ExtractedPlan | null)?.sections ?? {}) as Record<string, string>;
   const summary = await pupilSummary(id, currentPlan?.id ?? null, family);
   const setupPrompts =
     ["SENCO", "SCHOOL_ADMIN", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId
@@ -159,7 +164,10 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         }))}
       />
 
+      <PlanSections sections={planSections} hidden={hiddenSections} />
+
       <PupilAccessPanel pupilId={id} canManage={manageAccess} />
+      {manageAccess && user.organisationId === pupil.tenantId && <DualRegistrationPanel pupilId={id} />}
       {canBlock && <AccessBlocksPanel pupilId={id} />}
 
       <DeliveryProgress summary={summary} />

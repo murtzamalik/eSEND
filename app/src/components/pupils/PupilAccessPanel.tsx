@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Button, Card, Input, Label } from "@/components/ui/primitives";
 
 type Staff = { id: string; name: string; email: string; role: string };
-type ParentLink = { id: string; name: string; email: string; activated?: boolean };
+type ParentLink = { id: string; name: string; email: string; activated?: boolean; access?: string };
 type Invite = { email: string; url: string };
 
 /** Callers: pupils/[id]/page.tsx. APIs: GET/PUT /api/pupils/:id/access, GET /api/staff.
@@ -126,6 +126,25 @@ export function PupilAccessPanel({ pupilId, canManage }: { pupilId: string; canM
     }
   }
 
+  async function setAccess(parentUserId: string, access: string) {
+    setBusy(true);
+    setMsg("");
+    try {
+      const res = await fetch(`/api/pupils/${pupilId}/access`, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ parentAccess: { parentUserId, access } }),
+      });
+      const data = await res.json();
+      if (!res.ok) return setMsg(data.error || "Could not change access");
+      setParents(data.parents || []);
+      setMsg(access === "VIEW_ONLY" ? "This parent can now only view." : "This parent can view and contribute.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function unlink(parentUserId: string) {
     setBusy(true);
     setMsg("");
@@ -209,6 +228,18 @@ export function PupilAccessPanel({ pupilId, canManage }: { pupilId: string; canM
                     </span>
                   )}
                 </span>
+                {canManage && (
+                  <select
+                    className="rounded-md border border-[var(--line)] bg-white px-2 py-1 text-xs"
+                    value={p.access ?? "FULL"}
+                    disabled={busy}
+                    onChange={(e) => void setAccess(p.id, e.target.value)}
+                    aria-label={`Access for ${p.name}`}
+                  >
+                    <option value="FULL">Can view and contribute</option>
+                    <option value="VIEW_ONLY">View only</option>
+                  </select>
+                )}
                 {canManage && p.activated === false && (
                   <button
                     type="button"

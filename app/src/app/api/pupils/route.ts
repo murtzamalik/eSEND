@@ -3,7 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { canManagePupils } from "@/lib/rbac";
 import { createPupil } from "@/lib/pupils";
 import { prisma } from "@/lib/db";
-import { blockedPupilIds, listableTenantIds, listsWholeSchool } from "@/lib/authz";
+import { blockedPupilIds, dualPupilIds, listableTenantIds, listsWholeSchool } from "@/lib/authz";
 
 /** List pupils for current tenant (or assigned-only for TA/Teacher). */
 export async function GET() {
@@ -27,11 +27,15 @@ export async function GET() {
 
 
   const tenantIds = await listableTenantIds(user);
-  const pupils = await prisma.pupil.findMany({
-    where: { tenantId: { in: tenantIds }, status: "ACTIVE", id: { notIn: await blockedPupilIds(user.id) } },
+  const blocked = await blockedPupilIds(user.id);
+  const own = await prisma.pupil.findMany({
+    where: { tenantId: { in: tenantIds }, status: "ACTIVE", id: { notIn: blocked } },
     orderBy: { legalName: "asc" },
     take: 200,
   });
+  const dualIds = (await dualPupilIds(user)).filter((id) => !blocked.includes(id));
+  const dual = dualIds.length ? await prisma.pupil.findMany({ where: { id: { in: dualIds }, status: "ACTIVE" } }) : [];
+  const pupils = [...own, ...dual.map((p) => ({ ...p, dualRegistered: true }))];
   return NextResponse.json({ pupils });
 }
 

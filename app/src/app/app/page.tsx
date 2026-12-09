@@ -4,7 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { homeForRole } from "@/lib/nav";
 import { canManagePupils, isParentPool } from "@/lib/rbac";
-import { blockedPupilIds, listableTenantIds, listsWholeSchool } from "@/lib/authz";
+import { blockedPupilIds, dualPupilIds, listableTenantIds, listsWholeSchool } from "@/lib/authz";
 import { displayName } from "@/lib/pupils";
 import { PupilListMeta } from "@/components/pupils/PupilIdentity";
 import { Badge, Card, EmptyState, Stat } from "@/components/ui/primitives";
@@ -41,11 +41,16 @@ export default async function AppHome() {
     const blocked = new Set(await blockedPupilIds(user.id));
     pupils = assigns.map((a) => a.pupil).filter((p) => !blocked.has(p.id)).sort((a, b) => a.legalName.localeCompare(b.legalName));
   } else {
-    pupils = await prisma.pupil.findMany({
-      where: { ...tenantFilter, id: { notIn: await blockedPupilIds(user.id) } },
-      take: 200,
-      orderBy: { legalName: "asc" },
-    });
+    const blocked = await blockedPupilIds(user.id);
+    const dualIds = (await dualPupilIds(user)).filter((id) => !blocked.includes(id));
+    pupils = [
+      ...(await prisma.pupil.findMany({
+        where: { ...tenantFilter, id: { notIn: blocked } },
+        take: 200,
+        orderBy: { legalName: "asc" },
+      })),
+      ...(dualIds.length ? await prisma.pupil.findMany({ where: { id: { in: dualIds }, status: "ACTIVE" } }) : []),
+    ];
   }
 
   const showApprovalStat = user.role === "SENCO" || user.role === "HEADTEACHER";

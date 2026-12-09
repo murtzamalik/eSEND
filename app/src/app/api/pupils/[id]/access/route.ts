@@ -27,6 +27,7 @@ async function accessSummary(pupilId: string) {
       name: l.parentUser.name,
       email: l.parentUser.email,
       hasParentalResponsibility: l.hasParentalResponsibility,
+      access: l.access ?? "FULL",
       activated: !l.parentUser.passwordSetRequired,
     })),
   };
@@ -68,6 +69,10 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
     const reinviteParentUserId: string | undefined =
       typeof body.reinviteParentUserId === "string" ? body.reinviteParentUserId : undefined;
 
+    const parentAccess =
+      body.parentAccess && typeof body.parentAccess.parentUserId === "string" && ["FULL", "VIEW_ONLY"].includes(body.parentAccess.access)
+        ? (body.parentAccess as { parentUserId: string; access: "FULL" | "VIEW_ONLY" })
+        : undefined;
     const invites: ParentInvite[] = [];
     try {
       if (assigneeUserIds) {
@@ -97,6 +102,22 @@ export async function PUT(req: Request, ctx: { params: Promise<{ id: string }> }
           tenantId: pupil.tenantId,
           actorId: user.id,
           actorRole: user.role,
+        });
+      }
+      if (parentAccess) {
+        // A8: each parent's level is set separately; read-only parents cannot comment, raise or contribute.
+        const link = await prisma.parentPupilLink.findFirst({ where: { pupilId: pupil.id, parentUserId: parentAccess.parentUserId } });
+        if (!link) throw new AuthzError("NOT_FOUND", 404);
+        await prisma.parentPupilLink.update({ where: { id: link.id }, data: { access: parentAccess.access } });
+        await writeAudit({
+          tenantId: pupil.tenantId,
+          actorId: user.id,
+          actorRole: user.role,
+          action: "PARENT_ACCESS_SET",
+          entityType: "ParentPupilLink",
+          entityId: link.id,
+          before: { access: link.access ?? "FULL" },
+          after: { access: parentAccess.access },
         });
       }
       if (reinviteParentUserId) {

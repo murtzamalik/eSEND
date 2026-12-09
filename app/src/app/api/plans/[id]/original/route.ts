@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { restrictedSectionsFor } from "@/lib/sections";
 import { getSessionUser } from "@/lib/auth";
 import { requirePlanAccess, withAuthz } from "@/lib/authz";
 import { readStored } from "@/lib/storage";
@@ -21,6 +22,10 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
     // Families see only the plan in force, never drafts awaiting activation.
     if ((user.role === "PARENT" || user.role === "PUPIL") && plan.status !== "CURRENT") {
       return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
+    }
+    // A3: the original file holds every section, so anyone with a section hidden gets the sections view instead.
+    if ((await restrictedSectionsFor(user)).length) {
+      return NextResponse.json({ error: "SECTION_RESTRICTED" }, { status: 403 });
     }
     if (!plan.originalFileKey || !plan.checksumSha256) {
       return NextResponse.json({ error: "NO_ORIGINAL" }, { status: 404 });

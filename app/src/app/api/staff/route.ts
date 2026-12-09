@@ -7,7 +7,7 @@ import { inviteStaff, validateStaffRows, type StaffRow } from "@/lib/staff";
 import { readSpreadsheet, rowsToObjects, SpreadsheetError } from "@/lib/spreadsheet";
 
 const ASSIGNABLE = ["SENCO", "TA", "TEACHER", "SCHOOL_ADMIN", "HEADTEACHER"] as const;
-const SELECT = { id: true, name: true, email: true, role: true, accessExpiresAt: true, accessRevokedAt: true, passwordSetRequired: true } as const;
+const SELECT = { id: true, name: true, email: true, role: true, accessExpiresAt: true, accessRevokedAt: true, passwordSetRequired: true, restrictedSections: true } as const;
 
 /**
  * School staff, plus outside professionals linked to this school (invited by it, or assigned to one

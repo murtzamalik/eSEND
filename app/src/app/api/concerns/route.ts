@@ -3,7 +3,7 @@ import { notify } from "@/lib/notify";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { raiseConcern, escalateConcern } from "@/lib/trust";
-import { AuthzError, requireConcernAccess, requirePupilAccess, withAuthz } from "@/lib/authz";
+import { AuthzError, requireConcernAccess, requireFamilyWrite, requirePupilAccess, withAuthz } from "@/lib/authz";
 import { writeAudit } from "@/lib/audit";
 import { cleanText } from "@/lib/input";
 import { canSeeConcern, CONCERN_TYPES, mayRaise, type ConcernType } from "@/lib/concerns";
@@ -34,6 +34,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ concern: c });
     }
     const pupil = await requirePupilAccess(user, body.pupilId, "read");
+    await requireFamilyWrite(user, pupil.id);
     const type: ConcernType = CONCERN_TYPES.includes(body.type) ? body.type : "CONCERN";
     if (!mayRaise(user.role, type)) throw new AuthzError("FORBIDDEN", 403);
     const text = cleanText(body.body);

@@ -11,6 +11,7 @@ type Person = {
   accessExpiresAt: string | null;
   accessRevokedAt: string | null;
   passwordSetRequired: boolean;
+  restrictedSections: string[] | null;
 };
 type Cover = { id: string; absentUserId: string; coverUserId: string; startsAt: string; endsAt: string };
 type RowError = { row: number; field: string; message: string };
@@ -104,7 +105,7 @@ export function StaffAdmin({ canInviteSenior, selfId }: { canInviteSenior: boole
         <ul className="space-y-2">
           {people.map((p) => (
             <li key={p.id}>
-              <PersonRow p={p} self={p.id === selfId} colleagues={active.filter((x) => x.id !== p.id)} call={call} />
+              <PersonRow p={p} self={p.id === selfId} colleagues={active.filter((x) => x.id !== p.id)} call={call} canSetSections={canInviteSenior} />
             </li>
           ))}
         </ul>
@@ -118,12 +119,16 @@ function PersonRow({
   self,
   colleagues,
   call,
+  canSetSections,
 }: {
   p: Person;
   self: boolean;
   colleagues: Person[];
   call: (url: string, body: unknown, ok: string) => Promise<{ url?: string } | null>;
+  canSetSections: boolean;
 }) {
+  const [sections, setSections] = useState<string[] | null>(p.restrictedSections);
+  const [showSections, setShowSections] = useState(false);
   const [mode, setMode] = useState<"expiry" | "cover" | "handover" | null>(null);
   const [date, setDate] = useState("");
   const [to, setTo] = useState("");
@@ -152,12 +157,42 @@ function PersonRow({
               New invite link
             </button>
           )}
+          {canSetSections && (
+            <button className="underline" onClick={() => setShowSections(!showSections)}>
+              Hidden plan sections{sections?.length ? ` (${sections.join(", ")})` : ""}
+            </button>
+          )}
           <button className="underline text-red-700" onClick={() => void call("/api/access/revoke", { userId: p.id }, `${p.name}'s access has ended.`)}>
             End access now
           </button>
         </div>
       )}
       {link && <code className="block break-all text-xs">{link}</code>}
+      {showSections && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span>Hide from {p.name}:</span>
+          {["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K"].map((k) => (
+            <label key={k} className="flex items-center gap-1">
+              <input
+                type="checkbox"
+                checked={!!sections?.includes(k)}
+                onChange={(e) => setSections(e.target.checked ? [...(sections ?? []), k].sort() : (sections ?? []).filter((x) => x !== k))}
+              />
+              {k}
+            </label>
+          ))}
+          <Button
+            size="sm"
+            onClick={async () => {
+              const res = await fetch(`/api/staff/${p.id}/sections`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sections: sections ?? [] }) });
+              if (res.ok) setShowSections(false);
+            }}
+          >
+            Save
+          </Button>
+          <span className="text-[var(--ink-muted)]">School admins hide C, D, J and K unless you choose otherwise.</span>
+        </div>
+      )}
       {mode && (
         <div className="flex flex-wrap items-end gap-2">
           {mode !== "expiry" && (
