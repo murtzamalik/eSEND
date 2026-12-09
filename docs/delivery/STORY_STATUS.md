@@ -1,15 +1,15 @@
 # eSEND: story status and open questions
 
-Last updated: 9 December 2026 (third pass). Covers all 85 stories in User Stories v3.0 (79 Must, 6 Should).
+Last updated: 9 December 2026 (fourth pass). Covers all 85 stories in User Stories v3.0 (79 Must, 6 Should).
 
-**How to read this.** "Done" means it is built, wired into the app, and covered by automated tests against an in-memory database (148 tests). Nothing here has been run against a real Postgres database or in a browser with real accounts yet. That is the first thing to do once a database is available (see Q1).
+**How to read this.** "Done" means it is built, wired into the app, and covered by automated tests against an in-memory database (169 tests). Nothing here has been run against a real Postgres database or in a browser with real accounts yet. That is the first thing to do once a database is available (see Q1).
 
 | Status | Count | Meaning |
 |---|---|---|
-| Done | 68 | Built end to end (API and screen) with tests |
-| Partial | 12 | Built as far as possible; the rest waits on a stakeholder answer or service |
+| Done | 82 | Built end to end (API and screen) with tests; 13 of these use provisional rules or defaults to confirm |
+| Partial | 3 | Built as far as possible; the rest waits on a stakeholder answer or service |
 | Missing | 0 | Nothing meaningful built yet |
-| Blocked | 5 | Cannot be started without an answer or a service from the stakeholder |
+| Blocked | 0 | Cannot be started without an answer or a service from the stakeholder |
 
 ## Work done in this handover (all committed locally, not pushed)
 
@@ -33,6 +33,12 @@ Last updated: 9 December 2026 (third pass). Covers all 85 stories in User Storie
 | 69510d4 | School settings, subject access with redaction, breach log, database audit lock, new academic year, group logging |
 | fe52fb3 | Creating schools and LAs, per-officer amend permission |
 | 1733ff0 | Authors correct their own delivery records and comments |
+| 00ded8e | Email outbox and provider-neutral sending; file storage and virus-scanning layers; family uploads; media consent |
+| 67f1a68 | Review pack export as Word and an accessible print/PDF page |
+| 9456833 | Retention review, two-person disposal, deletion certificates |
+| 78ac6dc | Pupil transfer bundle, whole-school export, contract-end deletion |
+| 88b0d52 | Rights at the end of compulsory school age |
+| 319663e | School set-up checklist and provision timetable import |
 
 ## Status by story
 
@@ -46,9 +52,9 @@ Last updated: 9 December 2026 (third pass). Covers all 85 stories in User Storie
 | A5 Parent signs in separately, sees approved content only | Done | |
 | A6 Access expiry for cover staff | Done | End dates set from the Staff page; enforced on every request. |
 | A7 School admin sees delivery status and comments only | Done | |
-| A8 Several parents per pupil with different access | Done | Full or view-only per parent. Confirm the levels (Q23). |
-| A9 Rights transfer to young person | Blocked | Needs the rules (Q7). |
-| A10 Dual registration | Done | Home school leads set it up; the second school reads, and records only if allowed. Confirm the default (Q23). |
+| A8 Several parents per pupil with different access | Done | Full or view-only per parent. Provisional: confirm the levels (Q23). |
+| A9 Rights transfer to young person | Done | SENCo alerted 60 days before the end of compulsory school age and records the decision: young person's own account, or a representative with the capacity decision recorded. Provisional: confirm the rules (Q7). |
+| A10 Dual registration | Done | Home school leads set it up; the second school reads, and records only if allowed. Provisional: confirm the default (Q23). |
 | A11 Immediate revocation | Done | |
 
 ### B. Plan import and integrity
@@ -57,7 +63,7 @@ Last updated: 9 December 2026 (third pass). Covers all 85 stories in User Storie
 | B1 Import EHCP (PDF or Word) | Done | Scanned PDFs need OCR (Q9). |
 | B2 Check extracted fields before activation | Done | |
 | B3 Original kept unchanged, checksum | Done | |
-| B4 No editing of plan wording; attempts logged and alerted | Partial | Blocked and logged; the email alert needs a provider (Q2). |
+| B4 No editing of plan wording; attempts logged and alerted | Done | Blocked and logged; the head and DPO are alerted in the app and by email once a provider is connected (Q2). |
 | B5 SENCo corrects extracted copy, marked as differing | Done | Correct button on the plan review; marked as differing from the original. |
 | B6 Open original separately | Done | |
 | B7 Plan lifecycle status | Done | |
@@ -67,7 +73,7 @@ Last updated: 9 December 2026 (third pass). Covers all 85 stories in User Storie
 |---|---|---|
 | C1 Timetable from plan frequency, with reason and effective date | Done | |
 | C2 Assign provision to a person or service | Done | |
-| C3 Expected sessions generated and recalculated | Done | Regenerated on a new plan version; the nightly job (`npm run jobs:nightly` or the cron route) needs scheduling in hosting (Q10). |
+| C3 Expected sessions generated and recalculated | Done | Regenerated on a new plan version; the nightly job needs scheduling in hosting. Provisional: 6 weeks ahead (Q10). |
 | C4 INSET, trips, closures | Done | |
 | C5 School-only provision | Done | |
 | C6 Flag when schedule differs from plan wording | Done | |
@@ -96,7 +102,7 @@ Last updated: 9 December 2026 (third pass). Covers all 85 stories in User Storie
 | E5 Parent comments reviewed first | Done | |
 | E6 Reports at any frequency within limits, addenda | Done | Limits come from school settings. |
 | E7 Social worker reports, restricted audience, sensitive review | Partial | Sensitive items reviewed first; a separate social care record waits on Q15. |
-| E8 Headteacher or LA manager owns report limits | Done | Settings page. Confirm the default numbers (Q11). |
+| E8 Headteacher or LA manager owns report limits | Done | Settings page. Provisional: confirm the default numbers (Q11). |
 | E9 No future dating, late flag, no copying between pupils | Done | |
 
 ### F. Gaps and accountability
@@ -119,7 +125,7 @@ Last updated: 9 December 2026 (third pass). Covers all 85 stories in User Storie
 | Story | Status | Notes |
 |---|---|---|
 | H1 Parent sees current plan and approved records | Done | |
-| H2 Parent contribution or upload for a review | Partial | Written contributions work; file uploads need storage and virus scanning (Q4). |
+| H2 Parent contribution or upload for a review | Done | Written contributions and file uploads (PDF, Word, photos), scanned before storing. Production needs a scanner (Q4). |
 | H3 Pupil voice with "who helped" recorded | Done | |
 | H4 About Me profile | Done | |
 | H5 Review third-party and sensitive family content first | Done | Sensitive items lead the approval queue. |
@@ -128,11 +134,11 @@ Last updated: 9 December 2026 (third pass). Covers all 85 stories in User Storie
 | Story | Status | Notes |
 |---|---|---|
 | I1 Review pack from approved records | Done | |
-| I2 Invite contributors with deadlines | Partial | In-app invites and deadlines work; email needs a provider (Q2). |
+| I2 Invite contributors with deadlines | Done | Invites and reminders in the app and queued as email; sending starts once a provider is connected (Q2). |
 | I3 Freeze when circulated | Done | |
-| I4 Statutory dates as settings, school and LA duties apart, reminders | Partial | Timescales are settings and in-app reminders work; email reminders (Q2) and the date rules (Q13) remain. |
-| I5 Export pack as Word and accessible PDF | Blocked | Needs the template agreed (Q12). |
-| I6 Decision letter date and neutral appeal deadline | Partial | Built; the signposting wording needs sign-off (Q13). |
+| I4 Statutory dates as settings, school and LA duties apart, reminders | Done | Timescales are settings; nightly reminders. Provisional: confirm the dates (Q13). |
+| I5 Export pack as Word and accessible PDF | Done | Word document and an accessible page to print or save as PDF, from the frozen pack. Provisional layout until the template is agreed (Q12). |
+| I6 Decision letter date and neutral appeal deadline | Partial | Built; the neutral appeal wording needs sign-off (Q13). |
 | I7 Outstanding contributions, missed deadlines, postponements | Done | |
 
 ### J. LA amendment
@@ -143,7 +149,7 @@ Last updated: 9 December 2026 (third pass). Covers all 85 stories in User Storie
 | J3 Prompts to update delivery set-up after a new version | Done | |
 | J4 Compare two versions | Done | |
 | J5 Social worker recommends a change to the LA | Done | |
-| J6 LA admin grants and withdraws amend permission | Done | Per officer, from the Settings page. Confirm the default (Q14). |
+| J6 LA admin grants and withdraws amend permission | Done | Per officer, from the Settings page. Provisional: confirm the default (Q14). |
 
 ### K. Safety, disputes, data protection and retention
 | Story | Status | Notes |
@@ -151,27 +157,27 @@ Last updated: 9 December 2026 (third pass). Covers all 85 stories in User Storie
 | K1 Concern routes to the school's safeguarding process | Partial | Kept inside eSEND for senior staff; routing to the school's own system needs Q15. |
 | K2 Append-only audit | Done | Database trigger (`npm run db:audit-lock`) must be applied once on the real database. |
 | K3 Subject access request with redaction | Done | DPO page: log, review suggested redactions, give reasons, release. |
-| K4 Legal hold on escalated disputes | Partial | Set on escalation; enforced once deletion exists (K9). |
+| K4 Legal hold on escalated disputes | Done | Set on escalation and enforced: disposal is refused while a hold applies. |
 | K5 Parent disputes accuracy, original stays | Done | |
 | K6 Concern or disagreement with statuses and timescales | Done | Timescales are school settings. |
-| K7 Media consent recorded and withdrawable | Partial | Consent recorded; media uploads need storage (Q4). |
+| K7 Media consent recorded and withdrawable | Done | Families give or withdraw consent; staff add photos only with consent; withdrawing hides them at once. |
 | K8 Breach workflow | Done | DPO breach log with containment, ICO decision and reason. Routing elsewhere is Q15. |
-| K9 Retention schedules, approval, certificate | Blocked | Needs the retention schedule (Q16). |
-| K10 Structured transfer when a pupil leaves | Blocked | Needs the target format and channel (Q17). |
-| K11 Full export and certified deletion at contract end | Blocked | Needs the export format and contract terms (Q17). |
+| K9 Retention schedules, approval, certificate | Done | Two-person disposal with a certificate; legal holds and open requests block it. Provisional period: date of birth + 31 years (Q16). |
+| K10 Structured transfer when a pupil leaves | Done | Full record as a checksummed zip (JSON, CSV, original files). Provisional format until the target is agreed (Q17). |
+| K11 Full export and certified deletion at contract end | Done | Whole-school export, then two-person deletion of everything with a certificate. Provisional format (Q17). |
 
 ### L. Notifications
 | Story | Status | Notes |
 |---|---|---|
-| L1 Link-only alerts | Partial | In-app alerts work; email or SMS needs a provider (Q2). |
+| L1 Link-only alerts | Done | In-app alerts, and emails holding only a link, queued until a provider is connected (Q2). |
 | L2 Choose which alerts | Done | |
 
 ### M. Onboarding and school operations
 | Story | Status | Notes |
 |---|---|---|
-| M1 Set-up wizard with bulk import | Partial | Pupil and staff imports and set-up prompts work; a guided wizard depends on the onboarding order agreed (Q24). |
+| M1 Set-up wizard with bulk import | Done | Set-up page with seven steps and live progress, plus pupil, staff and provision imports. Provisional order (Q24). |
 | M2 Roll into a new academic year | Done | Preview, move up, final year marked as left. |
-| M3 Validate imports before go-live | Partial | Pupil and staff imports validate first; a provision import needs a spreadsheet layout (Q24). |
+| M3 Validate imports before go-live | Done | Pupil, staff and provision imports all check every row before saving. Provisional provision layout (Q24). |
 
 ## Questions for the stakeholder or previous owner
 
@@ -179,9 +185,9 @@ These are the things I could not decide or build without someone else.
 
 **Infrastructure and access**
 1. **Database and hosting.** Where will this run (provider, UK region), and can we get a staging Postgres? Nothing has been tested against a real database yet.
-2. **Email or SMS provider.** Which service sends invites, alerts and review reminders (for example Microsoft 365, SendGrid, GOV.UK Notify)? Until then, links are copied by hand and alerts are in-app only.
+2. **Email or SMS provider.** Which service sends invites, alerts and review reminders (for example Microsoft 365, SendGrid, GOV.UK Notify)? Everything is already queued in an email outbox; connecting a provider is one small adapter. Until then, links are shown on screen and alerts are in-app.
 3. **GitHub.** Who owns the repository, which branch should this work go to, and can it be made private? (Making it private is something only the owner can do.)
-4. **File storage and virus scanning.** Uploaded plans go to local disk and the virus scan is a stub. Which UK object storage and scanner should be used? Family uploads (H2) and media (K7) wait on this.
+4. **File storage and virus scanning.** Files go to local disk today. Scanning supports a ClamAV daemon; production refuses every upload until a scanner is configured. Which UK object storage and scanner should be used?
 5. **Single sign-on.** Are Microsoft Entra or Google sign-in wanted for staff? If so, we need app registrations from each school or LA.
 
 **Product decisions**
