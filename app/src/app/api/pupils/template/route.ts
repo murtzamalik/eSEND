@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
-import * as XLSX from "xlsx";
 import { getSessionUser } from "@/lib/auth";
 import { canManagePupils } from "@/lib/rbac";
 import { PUPIL_EXCEL_HEADERS } from "@/lib/pupils";
+import { buildXlsx } from "@/lib/spreadsheet";
 
 /**
  * Caller: import page downloadTemplate → GET /api/pupils/template.
@@ -73,14 +73,18 @@ export async function GET() {
     },
   ];
 
-  const wb = XLSX.utils.book_new();
-  const pupilsSheet = XLSX.utils.json_to_sheet(example, { header: [...PUPIL_EXCEL_HEADERS] });
-  XLSX.utils.book_append_sheet(wb, pupilsSheet, "Pupils");
-  const guideSheet = XLSX.utils.json_to_sheet(guide);
-  XLSX.utils.book_append_sheet(wb, guideSheet, "Field guide");
-
-  const buf = XLSX.write(wb, { type: "buffer", bookType: "xlsx" }) as Buffer;
-  return new NextResponse(new Uint8Array(buf), {
+  const headers = [...PUPIL_EXCEL_HEADERS];
+  const buf = buildXlsx([
+    {
+      name: "Pupils",
+      rows: [headers, ...example.map((r) => headers.map((h) => String((r as Record<string, string>)[h] ?? "")))],
+    },
+    {
+      name: "Field guide",
+      rows: [["field", "required", "notes"], ...guide.map((g) => [g.field, g.required, g.notes])],
+    },
+  ]);
+  return new NextResponse(Buffer.from(buf), {
     status: 200,
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

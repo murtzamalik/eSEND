@@ -121,10 +121,10 @@ export default function ImportPupilsPage() {
           </Link>
         </div>
         <div>
-          <label className="mb-1.5 block text-sm font-medium">Upload completed spreadsheet (.xlsx)</label>
+          <label className="mb-1.5 block text-sm font-medium">Upload completed spreadsheet (.xlsx or .csv)</label>
           <input
             type="file"
-            accept=".xlsx,.xls,.csv"
+            accept=".xlsx,.csv"
             onChange={(e) => void onFileChange(e)}
             className="block w-full text-sm text-[var(--ink-muted)] file:mr-3 file:rounded-lg file:border-0 file:bg-[var(--accent-soft)] file:px-3 file:py-2 file:text-sm file:font-medium file:text-[var(--accent-strong)]"
           />
