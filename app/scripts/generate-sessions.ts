@@ -1,0 +1,14 @@
+/**
+ * Top up expected sessions for every pupil with a current plan (C3).
+ * Run nightly, e.g. `npx tsx scripts/generate-sessions.ts`, or call POST /api/cron/sessions.
+ */
+import { regenerateAll } from "../src/lib/provision-setup";
+import { prisma } from "../src/lib/db";
+
+regenerateAll()
+  .then((r) => console.log(`Checked ${r.pupils} pupils, created ${r.created} expected sessions.`))
+  .catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  })
+  .finally(() => prisma.$disconnect());

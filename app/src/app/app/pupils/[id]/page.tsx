@@ -16,6 +16,8 @@ import { EvidenceTimeline } from "@/components/pupils/EvidenceTimeline";
 import { AccessBlocksPanel } from "@/components/pupils/AccessBlocksPanel";
 import { GapsAndActions } from "@/components/pupils/GapsAndActions";
 import { AboutMe } from "@/components/pupils/AboutMe";
+import { ProvisionSetup, type SetupItem } from "@/components/pupils/ProvisionSetup";
+import { OutcomeMeasures } from "@/components/pupils/OutcomeMeasures";
 import { ConcernsPanel } from "@/components/pupils/ConcernsPanel";
 import { deliverySetupPrompts, scheduleDiffersFromPlan } from "@/lib/setup-prompts";
 import { CONCERN_LABELS, CONCERN_TYPES, mayRaise } from "@/lib/concerns";
@@ -87,17 +89,14 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         take: 20,
       })
     : [];
-  const outcomeOptions = currentPlan
-    ? (await prisma.outcome.findMany({ where: { pupilId: id, planVersionId: currentPlan.id }, select: { id: true, itemRef: true } })).map(
-        (o) => ({ id: o.id, itemRef: o.itemRef })
-      )
-    : [];
+  const outcomeRows = currentPlan ? await prisma.outcome.findMany({ where: { pupilId: id, planVersionId: currentPlan.id } }) : [];
+  const outcomeOptions = outcomeRows.map((o) => ({ id: o.id, itemRef: o.itemRef }));
+  const isSenco = user.role === "SENCO" && user.organisationId === pupil.tenantId;
   const setupPrompts =
     ["SENCO", "SCHOOL_ADMIN", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId
       ? await deliverySetupPrompts(id)
       : [];
   const canBlock = ["SENCO", "DPO"].includes(user.role) && user.organisationId === pupil.tenantId;
-  const ta = await prisma.user.findFirst({ where: { role: "TA", organisationId: pupil.tenantId } });
   const showActions = canImportPlan(user.role) || user.role === "SENCO";
   const manageAccess = canManagePupils(user.role);
 
@@ -163,30 +162,36 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         </Card>
       )}
 
-      <section>
-        <h2 className="mb-3 font-display text-lg font-semibold">Provision</h2>
-        <ul className="space-y-3">
-          {provisions.map((p) => (
-            <li key={p.id}>
-              <Card className="p-4 text-sm">
-                <p className="font-semibold">
-                  {p.itemRef} <span className="font-normal text-[var(--ink-muted)]">{p.wordingAsIssued}</span>
-                </p>
-                <p className="mt-1 text-[var(--ink-muted)]">{p.frequencyText}</p>
-                {p.isSchoolOnly && <Badge tone="neutral">School-only, not part of the EHCP</Badge>}
-                {!family && scheduleDiffersFromPlan(p) && (
-                  <Badge tone="warn">Timetable differs from plan wording</Badge>
-                )}
-              </Card>
-            </li>
-          ))}
-          {!provisions.length && (
-            <Card className="p-4 text-sm text-[var(--ink-muted)]">
-              No provision items yet — import and activate an EHCP for this pupil (next flow).
-            </Card>
-          )}
-        </ul>
-      </section>
+      <ProvisionSetup
+        pupilId={id}
+        canEdit={isSenco}
+        items={provisions.map((p) => ({
+          id: p.id,
+          itemRef: p.itemRef,
+          wording: p.wordingAsIssued,
+          frequencyText: p.frequencyText,
+          providedByText: p.providedByText,
+          isSchoolOnly: p.isSchoolOnly,
+          assigneeUserId: isStaff ? p.assigneeUserId : null,
+          schedule: (p.scheduleJson as SetupItem["schedule"]) ?? null,
+          asNeeded: p.recordingFrequency === "as_needed",
+          differs: family ? null : scheduleDiffersFromPlan(p),
+        }))}
+      />
+
+      <OutcomeMeasures
+        canEdit={isSenco}
+        outcomes={outcomeRows.map((o) => ({
+          id: o.id,
+          itemRef: o.itemRef,
+          wording: o.wording,
+          baseline: o.baseline,
+          target: o.target,
+          measureMethod: o.measureMethod,
+          evidenceRequired: o.evidenceRequired,
+          reviewDate: o.reviewDate?.toISOString() ?? null,
+        }))}
+      />
 
       {isStaff && (
         <GapsAndActions
@@ -218,7 +223,6 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
       {showActions && (
         <PupilActions
           pupilId={id}
-          planId={currentPlan?.id}
           pendingPlan={
             plan?.status === "AWAITING_ACTIVATION"
               ? {
@@ -228,9 +232,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
                 }
               : null
           }
-          provisions={provisions.map((p) => ({ id: p.id, itemRef: p.itemRef }))}
           role={user.role}
-          taUserId={ta?.id}
         />
       )}
     </div>

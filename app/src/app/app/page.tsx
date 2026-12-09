@@ -4,7 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { homeForRole } from "@/lib/nav";
 import { canManagePupils, isParentPool } from "@/lib/rbac";
-import { blockedPupilIds, listableTenantIds } from "@/lib/authz";
+import { blockedPupilIds, listableTenantIds, listsWholeSchool } from "@/lib/authz";
 import { displayName } from "@/lib/pupils";
 import { PupilListMeta } from "@/components/pupils/PupilIdentity";
 import { Badge, Card, EmptyState, Stat } from "@/components/ui/primitives";
@@ -32,7 +32,7 @@ export default async function AppHome() {
   const tenantFilter = { tenantId: { in: tenantIds }, status: "ACTIVE" as const };
 
   let pupils;
-  if (user.role === "TA" || user.role === "TEACHER") {
+  if (!listsWholeSchool(user.role)) {
     const assigns = await prisma.pupilAssignment.findMany({
       where: { userId: user.id, active: true, pupil: { status: "ACTIVE" } },
       include: { pupil: true },

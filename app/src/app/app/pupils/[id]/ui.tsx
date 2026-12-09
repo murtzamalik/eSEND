@@ -109,18 +109,12 @@ function PlanReview({
 
 export function PupilActions({
   pupilId,
-  planId,
   pendingPlan,
-  provisions,
   role,
-  taUserId,
 }: {
   pupilId: string;
-  planId?: string;
   pendingPlan?: PendingPlan | null;
-  provisions: Array<{ id: string; itemRef: string }>;
   role: string;
-  taUserId?: string;
 }) {
   const [msg, setMsg] = useState("");
   const [busy, setBusy] = useState(false);
@@ -164,24 +158,6 @@ export function PupilActions({
     }
   }
 
-  async function scheduleFirst() {
-    const target = provisions.find((p) => p.itemRef === "F-001") || provisions[0];
-    if (!target) return setMsg("Activate a plan with provisions first");
-    const res = await fetch(`/api/provisions/${target.id}/schedule`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({
-        scheduleJson: { daysOfWeek: [1, 2, 3, 4], startHour: 9, startMinute: 0, durationMinutes: 30 },
-        recordingFrequency: "per_session",
-        assigneeUserId: taUserId,
-        effectiveDate: new Date().toISOString(),
-      }),
-    });
-    const data = await res.json();
-    setMsg(res.ok ? `Schedule saved; expected sessions: ${data.expectedSessionsCreated}` : data.error);
-  }
-
   return (
     <Card className="space-y-3 p-5">
       <div>
@@ -204,13 +180,6 @@ export function PupilActions({
         </div>
       )}
       {canImport && pending && <PlanReview plan={pending} busy={busy} onActivate={(d) => void activate(d)} />}
-      {role === "SENCO" && planId && (
-        <div>
-          <Button variant="soft" onClick={() => void scheduleFirst()}>
-            Schedule F-001
-          </Button>
-        </div>
-      )}
       {msg && <p className="text-sm text-[var(--ink-muted)]">{msg}</p>}
     </Card>
   );

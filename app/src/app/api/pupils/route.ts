@@ -3,7 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { canManagePupils } from "@/lib/rbac";
 import { createPupil } from "@/lib/pupils";
 import { prisma } from "@/lib/db";
-import { blockedPupilIds, listableTenantIds } from "@/lib/authz";
+import { blockedPupilIds, listableTenantIds, listsWholeSchool } from "@/lib/authz";
 
 /** List pupils for current tenant (or assigned-only for TA/Teacher). */
 export async function GET() {
@@ -12,11 +12,7 @@ export async function GET() {
   if (user.role === "SYSTEM_ADMIN") {
     return NextResponse.json({ error: "SYSADMIN_NO_PUPIL" }, { status: 403 });
   }
-  if (!user.organisationId) {
-    return NextResponse.json({ error: "NO_TENANT" }, { status: 400 });
-  }
-
-  if (user.role === "TA" || user.role === "TEACHER") {
+  if (!listsWholeSchool(user.role)) {
     const assigns = await prisma.pupilAssignment.findMany({
       where: { userId: user.id, active: true },
       include: { pupil: true },
@@ -25,6 +21,10 @@ export async function GET() {
     const blocked = new Set(await blockedPupilIds(user.id));
     return NextResponse.json({ pupils: assigns.map((a) => a.pupil).filter((p) => !blocked.has(p.id)) });
   }
+  if (!user.organisationId) {
+    return NextResponse.json({ error: "NO_TENANT" }, { status: 400 });
+  }
+
 
   const tenantIds = await listableTenantIds(user);
   const pupils = await prisma.pupil.findMany({

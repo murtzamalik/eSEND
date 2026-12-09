@@ -3,7 +3,7 @@ import type { Audience, DeliveryStatus } from "@prisma/client";
 import { getSessionUser } from "@/lib/auth";
 import { logDelivery } from "@/lib/delivery";
 import { prisma } from "@/lib/db";
-import { AuthzError, requirePupilAccess, withAuthz } from "@/lib/authz";
+import { AuthzError, PROFESSIONAL_ROLES, requirePupilAccess, withAuthz } from "@/lib/authz";
 
 const STATUSES: DeliveryStatus[] = ["DELIVERED", "PARTIAL", "MISSED", "CANCELLED", "ALTERED"];
 const AUDIENCES: Audience[] = ["STAFF", "SENCO_ONLY", "PARENT", "LA", "HEALTH", "SOCIAL_CARE", "CUSTOM"];
@@ -18,6 +18,10 @@ export async function POST(req: Request) {
     // The provision (and session) must belong to this pupil; the plan version comes from the provision.
     const provision = await prisma.provisionItem.findUnique({ where: { id: String(body.provisionItemId || "") } });
     if (!provision || provision.pupilId !== pupil.id) throw new AuthzError("PROVISION_NOT_FOR_PUPIL", 400);
+    // D6: an outside service records only the provision it was made responsible for.
+    if (PROFESSIONAL_ROLES.includes(user.role) && provision.assigneeUserId !== user.id) {
+      throw new AuthzError("NOT_YOUR_SERVICE", 403);
+    }
     let expectedSessionId: string | undefined;
     if (body.expectedSessionId) {
       const session = await prisma.expectedSession.findUnique({ where: { id: String(body.expectedSessionId) } });

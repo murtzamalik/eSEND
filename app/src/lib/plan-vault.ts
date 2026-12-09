@@ -1,6 +1,7 @@
 import { prisma } from "./db";
 import { assertCanMutatePlan, canImportPlan } from "./rbac";
 import { scanUpload, storeOriginal } from "./storage";
+import { carryOverSetup, regenerateForPupil, retireFutureSessions } from "./provision-setup";
 import { writeAudit } from "./audit";
 import type { Role } from "@prisma/client";
 import { createHash } from "crypto";
@@ -100,6 +101,7 @@ export async function activatePlan(params: {
     throw Object.assign(new Error("INVALID_STATE"), { code: "INVALID_STATE" });
   }
 
+  const previous = await prisma.ehcpVersion.findFirst({ where: { pupilId: plan.pupilId, status: "CURRENT" } });
   await prisma.$transaction(async (tx) => {
     await tx.ehcpVersion.updateMany({
       where: { pupilId: plan.pupilId, status: "CURRENT" },
@@ -152,6 +154,14 @@ export async function activatePlan(params: {
     entityType: "EhcpVersion",
     entityId: plan.id,
   });
+
+  // Old expectations stop; unchanged items keep their set-up; sessions are generated for the new version.
+  if (previous) {
+    const oldItems = await prisma.provisionItem.findMany({ where: { planVersionId: previous.id }, select: { id: true } });
+    await retireFutureSessions(oldItems.map((i) => i.id), new Date());
+    await carryOverSetup(previous.id, plan.id);
+  }
+  await regenerateForPupil(plan.pupilId);
 
   return prisma.ehcpVersion.findUniqueOrThrow({ where: { id: plan.id } });
 }
@@ -248,6 +258,12 @@ export async function issueAmendment(params: {
     }
     return created;
   });
+
+  // Sessions under the old version stop at the effective date (never before today); the copied items take over.
+  const oldItems = await prisma.provisionItem.findMany({ where: { planVersionId: current.id }, select: { id: true } });
+  const switchAt = params.effectiveDate > stampedAt ? params.effectiveDate : stampedAt;
+  await retireFutureSessions(oldItems.map((i) => i.id), switchAt);
+  await regenerateForPupil(params.pupilId, switchAt);
 
   await writeAudit({
     tenantId: current.tenantId,

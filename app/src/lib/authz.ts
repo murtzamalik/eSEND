@@ -195,6 +195,27 @@ export async function requireSchoolStaff(userId: string, tenantId: string) {
   return staff;
 }
 
+/** Outside professionals who deliver provision for a service (health, social care, other providers). */
+export const PROFESSIONAL_ROLES: Role[] = ["HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER"];
+
+/**
+ * Someone a SENCo may make responsible for a provision item (C2): staff of the pupil's school, or an
+ * outside professional, who is then assigned to the pupil so they can record it (D6).
+ */
+export async function requireAssignee(userId: string, pupil: Pupil) {
+  const person = await prisma.user.findUnique({ where: { id: asId(userId) } });
+  if (!person || person.accessRevokedAt) throw new AuthzError("INVALID_ASSIGNEE", 400);
+  if (PROFESSIONAL_ROLES.includes(person.role)) {
+    await prisma.pupilAssignment.upsert({
+      where: { pupilId_userId: { pupilId: pupil.id, userId: person.id } },
+      create: { pupilId: pupil.id, userId: person.id, active: true },
+      update: { active: true },
+    });
+    return person;
+  }
+  return requireSchoolStaff(person.id, pupil.tenantId);
+}
+
 const USER_ADMIN_ROLES: Role[] = ["SCHOOL_ADMIN", "SENCO", "LA_ADMIN", "SYSTEM_ADMIN"];
 
 /**
@@ -240,8 +261,14 @@ export async function blockedPupilIds(userId: string): Promise<string[]> {
   return rows.map((r) => r.pupilId);
 }
 
+/** Roles that browse their whole school's (or LA's) pupil list; everyone else sees assigned pupils only (A2). */
+export function listsWholeSchool(role: Role) {
+  return HOME_LEAD_ROLES.includes(role) || isLaRole(role);
+}
+
 export async function listableTenantIds(user: SessionUser): Promise<string[]> {
   if (!user.organisationId || user.role === "SYSTEM_ADMIN") return [];
+  if (!listsWholeSchool(user.role)) return [];
   if (isLaRole(user.role)) {
     const schools = await prisma.organisation.findMany({ where: { laId: user.organisationId } });
     return schools.map((s) => s.id);
