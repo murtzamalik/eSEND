@@ -17,6 +17,13 @@ async function main() {
       "Refusing to seed demo accounts with NODE_ENV=production. Set ALLOW_DEMO_SEED=true only for a throwaway demo database."
     );
   }
+  // The audit lock (npm run db:audit-lock) marks a database whose history must be kept: never wipe it.
+  const locked = await prisma.$queryRaw<{ n: bigint }[]>`SELECT count(*) AS n FROM pg_trigger WHERE tgname = 'audit_event_no_delete'`;
+  if (Number(locked[0]?.n ?? 0) > 0) {
+    throw new Error(
+      "This database has the append-only audit lock, so the demo seed will not wipe it. Use a fresh database (for example `npx prisma db push --force-reset` on a throwaway one)."
+    );
+  }
   await prisma.auditEvent.deleteMany();
   await prisma.passwordSetToken.deleteMany();
   await prisma.session.deleteMany();

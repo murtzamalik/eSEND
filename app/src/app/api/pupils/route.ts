@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isParentPool } from "@/lib/rbac";
 import { getSessionUser } from "@/lib/auth";
 import { canManagePupils } from "@/lib/rbac";
 import { createPupil } from "@/lib/pupils";
@@ -11,6 +12,12 @@ export async function GET() {
   if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
   if (user.role === "SYSTEM_ADMIN") {
     return NextResponse.json({ error: "SYSADMIN_NO_PUPIL" }, { status: 403 });
+  }
+  if (isParentPool(user.role)) {
+    // Families see the children they are linked to (previously an empty list).
+    const links = await prisma.parentPupilLink.findMany({ where: { parentUserId: user.id } });
+    const pupils = links.length ? await prisma.pupil.findMany({ where: { id: { in: links.map((l) => l.pupilId) } }, orderBy: { legalName: "asc" } }) : [];
+    return NextResponse.json({ pupils: pupils.map((p) => ({ id: p.id, legalName: p.legalName, preferredName: p.preferredName, yearGroup: p.yearGroup, status: p.status })) });
   }
   if (!listsWholeSchool(user.role)) {
     const assigns = await prisma.pupilAssignment.findMany({
