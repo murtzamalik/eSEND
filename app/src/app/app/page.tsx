@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { homeForRole } from "@/lib/nav";
 import { canManagePupils, isParentPool } from "@/lib/rbac";
+import { listableTenantIds } from "@/lib/authz";
 import { displayName } from "@/lib/pupils";
 import { PupilListMeta } from "@/components/pupils/PupilIdentity";
 import { Badge, Card, EmptyState, Stat } from "@/components/ui/primitives";
@@ -26,9 +27,9 @@ export default async function AppHome() {
     );
   }
 
-  const tenantFilter = user.organisationId
-    ? { tenantId: user.organisationId, status: "ACTIVE" as const }
-    : { status: "ACTIVE" as const };
+  // Only pupils at the caller's own school (or, for LA users, schools in their LA). Never "all".
+  const tenantIds = await listableTenantIds(user);
+  const tenantFilter = { tenantId: { in: tenantIds }, status: "ACTIVE" as const };
 
   let pupils;
   if (user.role === "TA" || user.role === "TEACHER") {
@@ -51,17 +52,14 @@ export default async function AppHome() {
   const [pendingApprovals, gapsToday, ehcpCount] = await Promise.all([
     showApprovalStat
       ? prisma.deliveryRecord.count({
-          where: {
-            approvalStatus: "SUBMITTED",
-            ...(user.organisationId ? { tenantId: user.organisationId } : {}),
-          },
+          where: { approvalStatus: "SUBMITTED", tenantId: { in: tenantIds } },
         })
       : Promise.resolve(0),
     prisma.expectedSession.count({
       where: {
         status: "NO_RECORD",
         endsAt: { lt: new Date() },
-        ...(user.organisationId ? { pupil: { tenantId: user.organisationId } } : {}),
+        tenantId: { in: tenantIds },
       },
     }),
     prisma.pupil.count({

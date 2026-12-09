@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { compileSar } from "@/lib/trust";
+import { requirePupilAccess, withAuthz } from "@/lib/authz";
+import { writeAudit } from "@/lib/audit";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ pupilId: string }> }) {
   const user = await getSessionUser();
@@ -8,7 +10,19 @@ export async function GET(_req: Request, ctx: { params: Promise<{ pupilId: strin
   if (user.role !== "DPO" && user.role !== "SENCO") {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
-  const { pupilId } = await ctx.params;
-  const pack = await compileSar(pupilId);
-  return NextResponse.json(pack);
+  return withAuthz(async () => {
+    const { pupilId } = await ctx.params;
+    // Full-record export: the pupil's home school only.
+    const pupil = await requirePupilAccess(user, pupilId, "home");
+    const pack = await compileSar(pupil.id);
+    await writeAudit({
+      tenantId: pupil.tenantId,
+      actorId: user.id,
+      actorRole: user.role,
+      action: "SAR_EXPORT",
+      entityType: "Pupil",
+      entityId: pupil.id,
+    });
+    return NextResponse.json(pack);
+  });
 }

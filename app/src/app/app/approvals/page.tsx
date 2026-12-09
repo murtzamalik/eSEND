@@ -19,7 +19,8 @@ export default async function ApprovalsPage() {
     );
   }
   const rows = await prisma.deliveryRecord.findMany({
-    where: { approvalStatus: "SUBMITTED", tenantId: user.organisationId || undefined },
+    // Own school only; a user with no school sees nothing (never every tenant's queue).
+    where: { approvalStatus: "SUBMITTED", tenantId: user.organisationId ?? "__none__" },
     orderBy: { createdAt: "desc" },
     take: 50,
   });

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { assertPupilAccess, parentCanSeeApproval } from "@/lib/permissions";
+import { parentCanSeeApproval } from "@/lib/permissions";
+import { authzErrorResponse, requirePupilAccess } from "@/lib/authz";
 import { prisma } from "@/lib/db";
 import { markGapsVisible } from "@/lib/sessions-engine";
 
@@ -8,7 +9,11 @@ export async function GET(_req: Request, ctx: { params: Promise<{ id: string }> 
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
   const { id } = await ctx.params;
-  await assertPupilAccess(user, id);
+  try {
+    await requirePupilAccess(user, id, "read");
+  } catch (e) {
+    return authzErrorResponse(e);
+  }
 
   const gaps = await markGapsVisible(id);
   const awaiting = await prisma.deliveryRecord.count({

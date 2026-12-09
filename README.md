@@ -36,7 +36,9 @@ npm run db:seed
 npm run dev
 ```
 
-Demo login: `senco@school.test` / `Password123!` / MFA `000000`
+Demo login (local seed only): `senco@school.test` / `Password123!`. Staff accounts enrol an authenticator app (TOTP) on first sign-in; there is no shared MFA code. Set `NEXT_PUBLIC_DEMO_MODE=true` to show the demo account picker on the login page.
+
+Parents are never given a shared password: linking a parent email creates a single-use, 7-day set-password link shown to the SENCo on the pupil page. To clean up a database created before this change, run `npx tsx scripts/rotate-default-passwords.ts` (dry run) and then with `--apply`.
 
 Docker (all-in-one, port 3005):
 

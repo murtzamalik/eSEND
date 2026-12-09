@@ -3,6 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { canManagePupils } from "@/lib/rbac";
 import { createPupil } from "@/lib/pupils";
 import { prisma } from "@/lib/db";
+import { listableTenantIds } from "@/lib/authz";
 
 /** List pupils for current tenant (or assigned-only for TA/Teacher). */
 export async function GET() {
@@ -24,8 +25,9 @@ export async function GET() {
     return NextResponse.json({ pupils: assigns.map((a) => a.pupil) });
   }
 
+  const tenantIds = await listableTenantIds(user);
   const pupils = await prisma.pupil.findMany({
-    where: { tenantId: user.organisationId, status: "ACTIVE" },
+    where: { tenantId: { in: tenantIds }, status: "ACTIVE" },
     orderBy: { legalName: "asc" },
     take: 200,
   });

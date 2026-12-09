@@ -1,8 +1,10 @@
 /**
  * Minimal in-memory stand-in for the Prisma client, for unit tests that need no database.
  * Supports flat `where` filters (equality, in/notIn/lt/lte/gt/gte/not, OR/AND), and the
- * handful of model methods the libraries under test use. `include`/`select` are ignored.
+ * handful of model methods the libraries under test use. `select` is ignored; `include` resolves
+ * single-row relations by their `<name>Id` foreign key (see RELATION_MODEL).
  */
+const RELATION_MODEL: Record<string, string> = { parentUser: "user", homeSchool: "organisation" };
 type Row = Record<string, unknown>;
 type Where = Record<string, unknown>;
 
@@ -76,7 +78,20 @@ export function matches(row: Row, where?: Where): boolean {
   return true;
 }
 
-function makeModel(rows: Row[]) {
+type Lookup = (model: string) => Row[];
+
+function withIncludes(row: Row, include: Record<string, unknown> | undefined, lookup: Lookup): Row {
+  if (!include) return row;
+  const out: Row = { ...row };
+  for (const key of Object.keys(include)) {
+    const fk = row[`${key}Id`];
+    const model = RELATION_MODEL[key] ?? key;
+    out[key] = lookup(model).find((r) => r.id === fk) ?? null;
+  }
+  return out;
+}
+
+function makeModel(rows: Row[], lookup: Lookup) {
   const find = (where?: Where) => rows.find((r) => matches(r, where)) ?? null;
   return {
     rows,
@@ -101,8 +116,8 @@ function makeModel(rows: Row[]) {
       if (!r) throw Object.assign(new Error("No record found"), { code: "P2025" });
       return r;
     },
-    async findMany(args: { where?: Where } = {}) {
-      return rows.filter((r) => matches(r, args.where));
+    async findMany(args: { where?: Where; include?: Record<string, unknown> } = {}) {
+      return rows.filter((r) => matches(r, args.where)).map((r) => withIncludes(r, args.include, lookup));
     },
     async count(args: { where?: Where } = {}) {
       return rows.filter((r) => matches(r, args.where)).length;
@@ -159,6 +174,7 @@ export function createFakePrisma(): FakePrisma {
   const tables = new Map<string, Row[]>();
   const models = new Map<string, ReturnType<typeof makeModel>>();
   const target = {} as FakePrisma;
+  const lookup: Lookup = (model) => (proxy as unknown as Record<string, { rows: Row[] }>)[model].rows;
   const proxy: FakePrisma = new Proxy(target, {
     get(_t, prop: string) {
       if (prop === "$transaction") {
@@ -175,7 +191,7 @@ export function createFakePrisma(): FakePrisma {
       if (!models.has(prop)) {
         const rows: Row[] = [];
         tables.set(prop, rows);
-        models.set(prop, makeModel(rows));
+        models.set(prop, makeModel(rows, lookup));
       }
       return models.get(prop);
     },

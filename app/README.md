@@ -17,7 +17,7 @@ npm run db:seed
 npm run dev
 ```
 
-Sign in: `senco@school.test` / `Password123!` / MFA `000000`
+Sign in (local seed only): `senco@school.test` / `Password123!`, then scan the QR code with an authenticator app on first sign-in. See the root README for invites and demo mode.
 
 ## Invariants
 

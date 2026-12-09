@@ -143,7 +143,12 @@ export async function login(
   return { token, user: toSessionUser(user), expiresAt };
 }
 
-export async function revokeAllSessions(userId: string, actorId: string, actorRole: Role) {
+export async function revokeAllSessions(
+  userId: string,
+  actorId: string,
+  actorRole: Role,
+  tenantId?: string | null
+) {
   await prisma.session.updateMany({
     where: { userId, revokedAt: null },
     data: { revokedAt: new Date() },
@@ -153,6 +158,7 @@ export async function revokeAllSessions(userId: string, actorId: string, actorRo
     data: { accessRevokedAt: new Date() },
   });
   await writeAudit({
+    tenantId,
     actorId,
     actorRole,
     action: "ACCESS_REVOKE_IMMEDIATE",
