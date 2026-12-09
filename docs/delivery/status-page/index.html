@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>eSEND build status</title>
+<meta name="claude:search" content="Project status report for the eSEND special educational needs app. Shows how many of its 85 user stories are done, partly built, not started or blocked, as a grid of squares by area, with a filterable list of every story and the open questions for the stakeholder. Like a weekly progress report or delivery scorecard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:opsz,wght@8..60,600&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a delivery status report for the project owner, read on a phone
+   IDEA a weekly leader page: finding as headline, one tally graphic, then the detail
+   PICTURE all 85 stories as squares, one row per area, coloured by status
+   COLOUR white, ink #121212, slate #2e6f8e for done, red #e3120b for blocked, pale panels
+   TYPE Source Serif 4 600 display + Inter
+   LAYOUT headline and figures across the top, tally full width beneath; then questions, list, commits */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#10191e);--ink:light-dark(#121212,#e8eef1);--mute:light-dark(#5b6266,#9aa8b0);--rule:light-dark(#d5dde1,#2a3942);--panel:light-dark(#e3ecf0,#172630);--done:light-dark(#2e6f8e,#5aa6c8);--part:light-dark(#9cc3d5,#3d6478);--miss:light-dark(#ffffff,#10191e);--block:#e3120b;--red:#e3120b}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(24px,4vw,56px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.wrap{max-width:1240px;margin:0 auto}
+.tab{display:inline-block;background:var(--red);color:#fff;font-weight:600;font-size:13px;padding:4px 10px;margin-bottom:14px}
+h1,h2{font-family:"Source Serif 4",Georgia,serif;font-weight:600;letter-spacing:-.02em;line-height:1.08;text-wrap:balance;margin:0}
+h1{font-size:clamp(32px,5vw,50px);max-width:20ch}
+h2{font-size:clamp(24px,3vw,32px);margin-bottom:14px}
+.lede{font-size:17px;max-width:68ch;margin:14px 0 0}
+.mute{color:var(--mute)}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:0;border-top:2px solid var(--ink);margin-top:26px}
+.figs div{padding:12px 16px 12px 0;border-bottom:1px solid var(--rule)}
+.figs b{display:block;font-family:"Source Serif 4",Georgia,serif;font-size:clamp(30px,4vw,42px);line-height:1.1;font-variant-numeric:tabular-nums}
+.figs span{font-size:14px;color:var(--mute)}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;font-size:14px;margin:22px 0 10px}
+.key i{display:inline-block;width:14px;height:14px;vertical-align:-2px;margin-right:6px;border:1.5px solid var(--done)}
+.sq-Done{background:var(--done);border-color:var(--done)!important}
+.sq-Partial{background:var(--part);border-color:var(--done)!important}
+.sq-Missing{background:var(--miss);border-color:var(--mute)!important}
+.sq-Blocked{background:var(--block);border-color:var(--block)!important}
+.tally{display:grid;grid-template-columns:minmax(9em,15em) minmax(0,1fr) 4.5em;border-top:1px solid var(--rule)}
+.tally>div{padding:7px 0;border-bottom:1px solid var(--rule);display:flex;align-items:center}
+.tally .nm{font-size:14px;padding-right:12px}
+.tally .ct{justify-content:flex-end;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.cells{display:flex;flex-wrap:wrap;gap:4px}
+.cells button{width:42px;height:28px;border:1.5px solid;font:600 11px Inter,sans-serif;cursor:pointer;padding:0;color:inherit}
+.cells button.sq-Done,.cells button.sq-Blocked{color:#fff}
+.cells button:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+.panel{background:var(--panel)}
+.top3{display:grid;grid-template-columns:repeat(auto-fit,minmax(16em,1fr));gap:20px;margin-top:8px}
+.top3 div{border-top:3px solid var(--red);padding-top:10px}
+.top3 b{font-family:"Source Serif 4",Georgia,serif;font-size:20px;display:block;line-height:1.2;margin-bottom:4px}
+.qcols{display:grid;grid-template-columns:repeat(auto-fit,minmax(20em,1fr));gap:8px 36px;margin-top:24px}
+.qcols h3{font-size:15px;margin:14px 0 6px;border-bottom:1px solid var(--rule);padding-bottom:4px}
+.qcols ol{margin:0;padding-left:1.6em}
+.qcols li{margin-bottom:8px;font-size:15px}
+.filters{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 16px}
+.filters button{min-height:44px;padding:0 16px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);font:600 15px Inter,sans-serif;cursor:pointer}
+.filters button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.filters button:focus-visible{outline:2px solid var(--done);outline-offset:2px}
+input#q{min-height:44px;font:16px Inter,sans-serif;padding:0 12px;border:1.5px solid var(--rule);background:var(--bg);color:var(--ink);flex:1 1 14em}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:600;border-bottom:2px solid var(--ink);padding:6px 10px 6px 0}
+td{border-bottom:1px solid var(--rule);padding:9px 12px 9px 0;vertical-align:top}
+td.id{white-space:nowrap;font-weight:600}
+td.st{white-space:nowrap}
+.pill{display:inline-block;font-size:13px;font-weight:600;padding:1px 8px;border:1.5px solid}
+tr.hit td{background:color-mix(in srgb,var(--done) 14%,transparent)}
+code{font-size:.9em;overflow-wrap:anywhere}
+.scroll{overflow-x:auto}
+.commits td:first-child{font-family:ui-monospace,Consolas,monospace;font-size:14px;white-space:nowrap}
+.note{font-size:14px;color:var(--mute);margin-top:14px;max-width:70ch}
+@media(max-width:600px){
+.tally{grid-template-columns:minmax(0,1fr) 4em}
+.tally .cl{grid-column:1/-1;border-bottom:1px solid var(--rule);padding-top:0}
+.tally .nm,.tally .ct{border-bottom:0!important}
+.cells button{width:38px}
+table{font-size:14px}
+.stack thead{display:none}
+.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}
+.stack td{border:0;padding:2px 0}
+.stack td::before{content:attr(data-l);display:block;font-size:12px;color:var(--mute)}
+.stack td.id::before{display:none}
+}
+@media(prefers-reduced-motion:no-preference){tr.hit td{transition:background .6s}}
+</style>
+</head>
+<body>
+<header class="band">
+<div class="wrap">
+<span class="tab">Status at 9 December 2026</span>
+<h1>eSEND: 36 of 85 stories done, 73 have working code</h1>
+<p class="lede">42% of the user stories are built end to end with tests. Another 44% are partly built, usually with the back end done and a screen missing. 6 are not started, and 6 cannot be finished until the stakeholder answers a question. Nothing has run on a real database yet, so that check comes first.</p>
+<div class="figs">
+<div><b>36</b><span>Done · 42%</span></div>
+<div><b>37</b><span>Partly built · 44%</span></div>
+<div><b>6</b><span>Not started · 7%</span></div>
+<div><b>6</b><span>Blocked on stakeholder · 7%</span></div>
+<div><b>22</b><span>Questions to ask</span></div>
+</div>
+<div class="key" aria-hidden="true"><span><i class="sq-Done"></i>Done</span><span><i class="sq-Partial"></i>Partly built</span><span><i class="sq-Missing"></i>Not started</span><span><i class="sq-Blocked"></i>Blocked</span><span class="mute">Tap a square to see that story</span></div>
+<div class="tally" id="tally"></div>
+</div>
+</header>
+
+<section class="band panel" id="questions">
+<div class="wrap">
+<h2>Three answers unblock the most</h2>
+<div class="top3">
+<div><b>Where will it run?</b>Database and hosting provider in a UK region, plus a staging database. Nothing has been tested against real Postgres yet.</div>
+<div><b>Which email service?</b>Invites, alerts, review reminders and the "attempted plan edit" alert all wait on it. Until then the SENCo passes on invite links by hand.</div>
+<div><b>Should the DPO browse every pupil?</b>Decision D-15 says the DPO has no routine browsing; the code currently lets them read every pupil at their school.</div>
+</div>
+<div class="qcols" id="qs"></div>
+</div>
+</section>
+
+<section class="band" id="stories">
+<div class="wrap">
+<h2>Every story and what is left</h2>
+<div class="filters" role="group" aria-label="Filter stories">
+<button type="button" data-f="left" aria-pressed="true">Still to do</button>
+<button type="button" data-f="Done" aria-pressed="false">Done</button>
+<button type="button" data-f="Blocked" aria-pressed="false">Blocked</button>
+<button type="button" data-f="all" aria-pressed="false">All 85</button>
+<input id="q" type="search" placeholder="Search stories" aria-label="Search stories">
+</div>
+<div class="scroll"><table class="stack"><thead><tr><th>Story</th><th>What it is</th><th>Status</th><th>Notes</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="mute" id="shown"></p>
+</div>
+</section>
+
+<section class="band panel">
+<div class="wrap">
+<h2>What was built in the handover</h2>
+<div class="scroll"><table class="commits"><thead><tr><th>Commit</th><th>What changed</th></tr></thead><tbody id="commits"></tbody></table></div>
+<p class="note">All work is committed on the owner's machine and has not been pushed. Making the GitHub repository private is something only its owner can do. Before going live: update the database schema, link each school to its local authority, run the default-password rotation script on any existing deployment, and do a manual sign-in test.</p>
+</div>
+</section>
+
+<script>
+{
+const D = {"epics": [{"id": "A", "name": "Access and tenancy"}, {"id": "B", "name": "Plan import and integrity"}, {"id": "C", "name": "Provision, outcomes and schedule"}, {"id": "D", "name": "Daily recording"}, {"id": "E", "name": "Approval, comments and reports"}, {"id": "F", "name": "Gaps and accountability"}, {"id": "G", "name": "Impact, timeline and dashboard"}, {"id": "H", "name": "Parent and pupil"}, {"id": "I", "name": "Reviews and statutory dates"}, {"id": "J", "name": "LA amendment"}, {"id": "K", "name": "Safety, disputes, data protection and retention"}, {"id": "L", "name": "Notifications"}, {"id": "M", "name": "Onboarding and school operations"}], "stories": [{"id": "A1", "t": "Create school tenant, invite staff, no amend grant", "s": "Partial", "n": "Schools come from the seed or bulk import. No admin screen to create a tenant or invite staff. Amend rights are role-based (LA roles only), so schools cannot grant them.", "e": "A"}, {"id": "A2", "t": "Only see assigned pupils", "s": "Done", "n": "TAs and teachers see assigned pupils only; leaders see their own school. See Q3 on the DPO.", "e": "A"}, {"id": "A3", "t": "Restrict sections C, D, J, K per staff member", "s": "Partial", "n": "Fixed rule for school admin only (<code>schoolAdminRestrictedSections<\/code>). No per-person setting, and the plan view does not yet hide sections.", "e": "A"}, {"id": "A4", "t": "Block a named adult", "s": "Done", "n": "SENCo/DPO panel on the pupil page; blocked person gets an ordinary &quot;no access&quot; and the pupil leaves their lists.", "e": "A"}, {"id": "A5", "t": "Parent signs in separately, sees approved content only", "s": "Done", "n": "Separate parent identity pool, invite links, approved-only timeline.", "e": "A"}, {"id": "A6", "t": "Access expiry for cover staff", "s": "Partial", "n": "Enforced at login and on every request; API to set it. No screen yet, because there is no staff management screen.", "e": "A"}, {"id": "A7", "t": "School admin sees delivery status and comments only", "s": "Done", "n": "Enforced on the timeline. Plan section hiding depends on A3.", "e": "A"}, {"id": "A8", "t": "Several parents per pupil with different access", "s": "Partial", "n": "Several parents per pupil supported, with a parental-responsibility flag. Different access levels per parent are not built.", "e": "A"}, {"id": "A9", "t": "Rights transfer to young person", "s": "Missing", "n": "See Q7.", "e": "A"}, {"id": "A10", "t": "Dual registration", "s": "Partial", "n": "Data model and read access for leaders at the second school. No screen to set it up, and no rule yet for what the second school may write.", "e": "A"}, {"id": "A11", "t": "Immediate revocation", "s": "Done", "n": "Revoke ends all sessions at once; tested across schools.", "e": "A"}, {"id": "B1", "t": "Import EHCP (PDF or Word)", "s": "Done", "n": "Text-based PDFs and .docx. Scanned PDFs need OCR (see Q9).", "e": "B"}, {"id": "B2", "t": "Check extracted fields before activation", "s": "Done", "n": "Review panel; activation requires a tick box.", "e": "B"}, {"id": "B3", "t": "Original kept unchanged, checksum", "s": "Done", "n": "Write-once storage, checksum checked on every download.", "e": "B"}, {"id": "B4", "t": "No editing of plan wording; attempts logged and alerted", "s": "Partial", "n": "Blocked and logged. The &quot;alerted&quot; part needs email (Q2).", "e": "B"}, {"id": "B5", "t": "SENCo corrects extracted copy, marked as differing", "s": "Partial", "n": "Flag exists and shows on the versions panel; no editing screen.", "e": "B"}, {"id": "B6", "t": "Open original separately", "s": "Done", "n": "", "e": "B"}, {"id": "B7", "t": "Plan lifecycle status", "s": "Done", "n": "", "e": "B"}, {"id": "C1", "t": "Timetable from plan frequency, with reason and effective date", "s": "Partial", "n": "Schedule API exists with effective date; no screen.", "e": "C"}, {"id": "C2", "t": "Assign provision to a person or service", "s": "Partial", "n": "Field exists; no assignment screen.", "e": "C"}, {"id": "C3", "t": "Expected sessions generated and recalculated", "s": "Partial", "n": "Generator exists; nothing runs it on a timer, and recalculation on a new plan version is not wired. See Q10.", "e": "C"}, {"id": "C4", "t": "INSET, trips, closures", "s": "Done", "n": "Calendar page; adding a day cancels that day&#x27;s unlogged sessions, removing it restores them.", "e": "C"}, {"id": "C5", "t": "School-only provision", "s": "Partial", "n": "Field exists; no screen to add it.", "e": "C"}, {"id": "C6", "t": "Flag when schedule differs from plan wording", "s": "Done", "n": "Flag when the timetable&#x27;s sessions per week differ from the plan wording.", "e": "C"}, {"id": "C7", "t": "Outcome baseline, target, method, evidence, review date", "s": "Partial", "n": "Fields and API exist; no screen.", "e": "C"}, {"id": "C8", "t": "Delegate to cover staff, reassign leavers&#x27; records", "s": "Missing", "n": "Revoke exists (A11); delegation does not.", "e": "C"}, {"id": "C9", "t": "Cancelled, partial or altered delivery with reason", "s": "Done", "n": "Coded reasons in My Day (staff absent, pupil absent, external service did not attend, and so on).", "e": "C"}, {"id": "D1", "t": "My Day", "s": "Done", "n": "", "e": "D"}, {"id": "D2", "t": "Three-tap logging, group logging", "s": "Partial", "n": "Quick log works; group logging for shared sessions is not built.", "e": "D"}, {"id": "D3", "t": "Observation separate from delivery", "s": "Done", "n": "Form on the pupil page.", "e": "D"}, {"id": "D4", "t": "Edit own entry, keep history", "s": "Partial", "n": "Authors can edit their observations, with every version kept and re-approval; delivery records keep versions when the SENCo edits them. Authors cannot yet edit their own delivery records or comments.", "e": "D"}, {"id": "D5", "t": "No future dating; reason for late entries", "s": "Done", "n": "", "e": "D"}, {"id": "D6", "t": "Health and social care log only their own service&#x27;s provision", "s": "Partial", "n": "Assigned-staff rule covers it in practice; no explicit &quot;service&quot; check.", "e": "D"}, {"id": "D7", "t": "Choose audience, nothing shared with all by default", "s": "Done", "n": "Defaults are SENCo-only or staff; families must be chosen.", "e": "D"}, {"id": "E1", "t": "Approve, edit, return, reject", "s": "Done", "n": "", "e": "E"}, {"id": "E2", "t": "Simple logs auto-publish, narrative needs approval", "s": "Done", "n": "", "e": "E"}, {"id": "E3", "t": "Comment without changing the record", "s": "Done", "n": "", "e": "E"}, {"id": "E4", "t": "Withdraw instead of delete", "s": "Done", "n": "Withdraw with a reason from the timeline; the entry stays, marked withdrawn, and families stop seeing it.", "e": "E"}, {"id": "E5", "t": "Parent comments reviewed first", "s": "Done", "n": "Family comments always land as &quot;submitted&quot;.", "e": "E"}, {"id": "E6", "t": "Reports at any frequency within limits, addenda", "s": "Partial", "n": "Reports and addenda work; limits are a fixed word count, not configurable (E8, Q11).", "e": "E"}, {"id": "E7", "t": "Social worker reports, restricted audience, sensitive review", "s": "Partial", "n": "Social workers can write reports; the social care record and sensitive review step are not separate.", "e": "E"}, {"id": "E8", "t": "Headteacher or LA manager owns report limits", "s": "Missing", "n": "See Q11.", "e": "E"}, {"id": "E9", "t": "No future dating, late flag, no copying between pupils", "s": "Done", "n": "", "e": "E"}, {"id": "F1", "t": "See missed sessions automatically", "s": "Done", "n": "Depends on C3 running on a timer in production.", "e": "F"}, {"id": "F2", "t": "Action from a gap with owner and due date", "s": "Done", "n": "Owner defaults to the person creating it; picking another owner is API-only for now.", "e": "F"}, {"id": "F3", "t": "Head sees escalated overdue gaps and actions", "s": "Done", "n": "Escalations page for the headteacher and SENCo: escalated or week-overdue actions, sessions unrecorded for two weeks, overdue concerns.", "e": "F"}, {"id": "F4", "t": "External therapy not received, without blaming the school", "s": "Done", "n": "&quot;External service did not attend&quot; is its own reason, counted apart from school shortfalls on the dashboard.", "e": "F"}, {"id": "G1", "t": "Filterable provision-to-evidence timeline", "s": "Done", "n": "Filters by date, provision, outcome, author and type; each delivery or observation shows its version history. A full per-item audit view is not built.", "e": "G"}, {"id": "G2", "t": "Evidence-cited ratings, SENCo approval", "s": "Done", "n": "", "e": "G"}, {"id": "G3", "t": "Dashboard separating delivery from progress", "s": "Partial", "n": "Dashboard API exists; the pupil page shows only a few counts.", "e": "G"}, {"id": "G4", "t": "Export timeline", "s": "Done", "n": "CSV. Word/PDF would follow Q12.", "e": "G"}, {"id": "H1", "t": "Parent sees current plan and approved records", "s": "Done", "n": "", "e": "H"}, {"id": "H2", "t": "Parent contribution or upload for a review", "s": "Partial", "n": "Comments work; uploads and links to a review do not.", "e": "H"}, {"id": "H3", "t": "Pupil voice with &quot;who helped&quot; recorded", "s": "Missing", "n": "", "e": "H"}, {"id": "H4", "t": "About Me profile", "s": "Done", "n": "SENCo keeps it up to date; families and staff can read it.", "e": "H"}, {"id": "H5", "t": "Review third-party and sensitive family content first", "s": "Partial", "n": "&quot;Sensitive&quot; flag and approval queue exist; safeguarding content never auto-publishes, but there is no separate sensitive review queue.", "e": "H"}, {"id": "I1", "t": "Review pack from approved records", "s": "Partial", "n": "API only.", "e": "I"}, {"id": "I2", "t": "Invite contributors with deadlines", "s": "Partial", "n": "API only; no email (Q2).", "e": "I"}, {"id": "I3", "t": "Freeze when circulated", "s": "Partial", "n": "API only.", "e": "I"}, {"id": "I4", "t": "Statutory dates as settings, school and LA duties apart, reminders", "s": "Blocked", "n": "Dates are hard-coded; needs the settings decided (Q13) and email (Q2).", "e": "I"}, {"id": "I5", "t": "Export pack as Word and accessible PDF", "s": "Blocked", "n": "Needs the template agreed (Q12).", "e": "I"}, {"id": "I6", "t": "Decision letter date and neutral appeal deadline", "s": "Partial", "n": "Calculation exists; no screen, and the signposting wording needs sign-off (Q13).", "e": "I"}, {"id": "I7", "t": "Outstanding contributions, missed deadlines, postponements", "s": "Partial", "n": "Status refresh exists; no screen.", "e": "I"}, {"id": "J1", "t": "Draft hidden changes, issue as new version with reason and effective date", "s": "Partial", "n": "Issuing a new version with reason and date works; a hidden draft stage does not.", "e": "J"}, {"id": "J2", "t": "Server stamp, Amended marker, history", "s": "Partial", "n": "Stamped and audited; the per-field &quot;Amended&quot; marker is not shown.", "e": "J"}, {"id": "J3", "t": "Prompts to update delivery set-up after a new version", "s": "Done", "n": "Pupil page lists what to update after a new version: changed, new or removed items, nobody assigned, no timetable.", "e": "J"}, {"id": "J4", "t": "Compare two versions", "s": "Done", "n": "", "e": "J"}, {"id": "J5", "t": "Social worker recommends a change to the LA", "s": "Done", "n": "Professionals can send a plan-change recommendation; the LA sees and responds to it but cannot be bypassed.", "e": "J"}, {"id": "J6", "t": "LA admin grants and withdraws amend permission", "s": "Missing", "n": "Today every LA user can amend (role-based). Needs a per-person permission (Q14).", "e": "J"}, {"id": "K1", "t": "Concern routes to the school&#x27;s safeguarding process", "s": "Partial", "n": "Safeguarding referrals go only to senior staff and never appear on the timeline. Routing into the school&#x27;s own system needs Q15.", "e": "K"}, {"id": "K2", "t": "Append-only audit", "s": "Partial", "n": "Everything key is logged; the database does not yet stop updates or deletes of audit rows (needs a Postgres rule or trigger once a real database exists).", "e": "K"}, {"id": "K3", "t": "Subject access request with redaction", "s": "Partial", "n": "Export works; redaction does not.", "e": "K"}, {"id": "K4", "t": "Legal hold on escalated disputes", "s": "Partial", "n": "Set on escalation; nothing yet reads it to stop a deletion, since deletion itself is not built (K9).", "e": "K"}, {"id": "K5", "t": "Parent disputes accuracy, original stays", "s": "Done", "n": "&quot;Dispute the accuracy of a record&quot; in the concerns panel; the original stays unchanged.", "e": "K"}, {"id": "K6", "t": "Concern or disagreement with statuses and timescales", "s": "Partial", "n": "Concerns panel with statuses (raised, acknowledged, responded, resolved, escalated). Response timescales are fixed at 2 and 10 days, not configurable.", "e": "K"}, {"id": "K7", "t": "Media consent recorded and withdrawable", "s": "Partial", "n": "Library function only; no media upload exists at all.", "e": "K"}, {"id": "K8", "t": "Breach workflow", "s": "Partial", "n": "Library function only; no screen. Needs the school&#x27;s breach process (Q15).", "e": "K"}, {"id": "K9", "t": "Retention schedules, approval, certificate", "s": "Blocked", "n": "Needs the retention schedule (Q16).", "e": "K"}, {"id": "K10", "t": "Structured transfer when a pupil leaves", "s": "Blocked", "n": "Needs the target format and channel (Q17).", "e": "K"}, {"id": "K11", "t": "Full export and certified deletion at contract end", "s": "Blocked", "n": "Needs the export format and contract terms (Q17).", "e": "K"}, {"id": "L1", "t": "Link-only alerts", "s": "Blocked", "n": "No email or SMS provider (Q2). In-app list not built either.", "e": "L"}, {"id": "L2", "t": "Choose which alerts", "s": "Partial", "n": "Preferences API exists; nothing sends alerts yet.", "e": "L"}, {"id": "M1", "t": "Set-up wizard with bulk import", "s": "Partial", "n": "Bulk pupil import works; staff import and the wizard do not.", "e": "M"}, {"id": "M2", "t": "Roll into a new academic year", "s": "Missing", "n": "", "e": "M"}, {"id": "M3", "t": "Validate imports before go-live", "s": "Partial", "n": "Pupil import validates rows and reports errors; staff and provision imports do not exist.", "e": "M"}], "commits": [{"h": "0233e1d", "w": "Next.js upgraded to 15.5.29 (critical CVEs); npm audit now 0"}, {"h": "2e2273a", "w": "Real TOTP MFA with QR enrolment, replay and lockout protection; parent invite and set-password flow instead of <code>Password123!<\/code>"}, {"h": "93f6cb2", "w": "Per-school authorisation rebuilt across every pupil-data route, with cross-school regression tests"}, {"h": "cc849ba", "w": "Vulnerable <code>xlsx<\/code> library replaced (.xlsx and .csv supported, .xls no longer accepted)"}, {"h": "d05012b", "w": "EHCP import reads the uploaded Word/PDF/text file and extracts sections A to K, outcomes and provision for review"}, {"h": "a0c09da", "w": "Plan versions panel, checksum-verified original download, version compare"}, {"h": "5f94d72", "w": "Evidence timeline with filters and CSV export, observation and comment forms"}, {"h": "e808d04", "w": "Access blocks, calendar exceptions, actions from gaps, access expiry"}, {"h": "189f202", "w": "Withdraw and edit entries, About Me, concerns and plan-change recommendations, delivery reasons, set-up prompts, escalations page"}], "groups": [{"name": "Infrastructure and access", "qs": [{"n": 1, "q": "<strong>Database and hosting.<\/strong> Where will this run (provider, UK region), and can we get a staging Postgres? Nothing has been tested against a real database yet."}, {"n": 2, "q": "<strong>Email or SMS provider.<\/strong> Which service sends invites, alerts and review reminders (for example Microsoft 365, SendGrid, GOV.UK Notify)? Until then, the SENCo copies invite links by hand."}, {"n": 3, "q": "<strong>GitHub.<\/strong> Who owns the repository, which branch should this work go to, and can it be made private? (Making it private is something only the owner can do.)"}, {"n": 4, "q": "<strong>File storage and virus scanning.<\/strong> Uploaded plans go to local disk and the virus scan is a stub. Which UK object storage and scanner should be used?"}, {"n": 5, "q": "<strong>Single sign-on.<\/strong> Are Microsoft Entra or Google sign-in wanted for staff? If so, we need app registrations from each school or LA."}]}, {"name": "Product decisions", "qs": [{"n": 6, "q": "<strong>DPO access.<\/strong> Decision D-15 says the DPO has no routine browsing of pupils, but the code lets the DPO read every pupil at their school. Which is right?"}, {"n": 7, "q": "<strong>Rights transfer (A9).<\/strong> What exactly happens at the end of compulsory school age: does the parent lose access automatically, and who confirms the young person&#x27;s capacity or representative?"}, {"n": 8, "q": "<strong>Invite links shown to SENCos.<\/strong> Is it acceptable that a SENCo sees and passes on a parent&#x27;s invite link until email exists?"}, {"n": 9, "q": "<strong>Scanned plans.<\/strong> Do LAs send scanned (image-only) PDFs? If so, OCR is needed and adds cost."}, {"n": 10, "q": "<strong>Session generation.<\/strong> How far ahead should expected sessions be created, and is a nightly job acceptable?"}, {"n": 11, "q": "<strong>Report limits (E6, E8).<\/strong> What are the default limits per report type, and who may change them?"}, {"n": 12, "q": "<strong>Review pack format (I5).<\/strong> Is there an existing Word template, and which accessibility standard should the PDF meet?"}, {"n": 13, "q": "<strong>Statutory dates (I4, I6).<\/strong> Which dates and reminders are wanted, and who signs off the neutral appeal wording?"}, {"n": 14, "q": "<strong>Amend permission (J6).<\/strong> Should amend be granted per LA user rather than to every LA user?"}, {"n": 15, "q": "<strong>Safeguarding and breach routing (K1, K8).<\/strong> Do schools want concerns and breaches sent into their own systems (for example CPOMS or MyConcern), or handled inside eSEND?"}, {"n": 16, "q": "<strong>Retention schedule (K9).<\/strong> Which retention periods apply to each record type (IRMS toolkit or the LA&#x27;s own)?"}, {"n": 17, "q": "<strong>Transfers and exit (K10, K11).<\/strong> What format should a pupil transfer or a contract-end export use (for example CTF/CSV/PDF bundle), and how should deletion be certified?"}, {"n": 18, "q": "<strong>Old spreadsheets.<\/strong> Does anyone still need to upload <code>.xls<\/code> (Excel 97–2003) files?"}, {"n": 19, "q": "<strong>MFA recovery.<\/strong> When a member of staff loses their phone, who resets their MFA and how is that checked? Should MFA secrets be encrypted with a separate key?"}]}, {"name": "Before going live", "qs": [{"n": 20, "q": "<strong>Assurance.<\/strong> Penetration test, DPIA, DPA with each school and LA, and clinical/safeguarding sign-off: who arranges these, and by when?"}, {"n": 21, "q": "<strong>LA-to-school mapping.<\/strong> LA access now depends on each school record being linked to its LA (<code>laId<\/code>). Who provides that list for real schools?"}, {"n": 22, "q": "<strong>Existing data.<\/strong> Are there real users in any existing deployment? If so, run <code>scripts/rotate-default-passwords.ts<\/code> there first (it replaces the old shared demo password)."}]}]};
+const label = { Done: "Done", Partial: "Partly built", Missing: "Not started", Blocked: "Blocked" };
+const plain = (s) => s.replace(/<[^>]+>/g, "");
+
+const tally = document.getElementById("tally");
+tally.innerHTML = D.epics.map((e) => {
+  const list = D.stories.filter((s) => s.e === e.id);
+  const done = list.filter((s) => s.s === "Done").length;
+  return `<div class="nm">${e.id}. ${e.name}</div><div class="cl"><div class="cells">${list
+    .map((s) => `<button type="button" class="sq-${s.s}" data-id="${s.id}" title="${s.id} ${plain(s.t)}: ${label[s.s]}" aria-label="${s.id}, ${label[s.s]}">${s.id}</button>`)
+    .join("")}</div></div><div class="ct">${done} of ${list.length}</div>`;
+}).join("");
+
+document.getElementById("qs").innerHTML = D.groups.map((g) =>
+  `<div><h3>${g.name}</h3><ol start="${g.qs[0].n}">${g.qs.map((q) => `<li>${q.q}</li>`).join("")}</ol></div>`
+).join("");
+
+document.getElementById("commits").innerHTML = D.commits.map((c) => `<tr><td>${c.h}</td><td>${c.w}</td></tr>`).join("");
+
+let filter = "left";
+const rows = document.getElementById("rows");
+const q = document.getElementById("q");
+const render = (hit) => {
+  const term = q.value.trim().toLowerCase();
+  const list = D.stories.filter((s) =>
+    (filter === "all" || (filter === "left" ? s.s !== "Done" : s.s === filter)) &&
+    (!term || plain(`${s.id} ${s.t} ${s.n}`).toLowerCase().includes(term))
+  );
+  rows.innerHTML = list.map((s) =>
+    `<tr id="r-${s.id}"${s.id === hit ? ' class="hit"' : ""}><td class="id" data-l="Story">${s.id}</td><td data-l="What it is">${s.t}</td><td class="st" data-l="Status"><span class="pill sq-${s.s}" style="color:${s.s === "Done" || s.s === "Blocked" ? "#fff" : "inherit"}">${label[s.s]}</span></td><td data-l="Notes">${s.n || '<span class="mute">Nothing to add</span>'}</td></tr>`
+  ).join("") || '<tr><td colspan="4" class="mute">No stories match.</td></tr>';
+  document.getElementById("shown").textContent = `${list.length} shown`;
+};
+const setFilter = (f) => {
+  filter = f;
+  for (const b of document.querySelectorAll(".filters button")) b.setAttribute("aria-pressed", String(b.dataset.f === f));
+};
+for (const b of document.querySelectorAll(".filters button")) b.addEventListener("click", () => { setFilter(b.dataset.f); render(); });
+q.addEventListener("input", () => render());
+tally.addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-id]");
+  if (!btn) return;
+  q.value = "";
+  setFilter("all");
+  render(btn.dataset.id);
+  document.getElementById(`r-${btn.dataset.id}`)?.scrollIntoView({ block: "center" });
+});
+render();
+}
+</script>
+</body>
+</html>
