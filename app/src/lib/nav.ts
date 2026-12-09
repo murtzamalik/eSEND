@@ -98,6 +98,9 @@ export function navForRole(role: Role | string | undefined | null): NavItem[] {
     });
   }
 
+  if (role === "HEADTEACHER" || role === "SENCO" || role === "SCHOOL_ADMIN") {
+    items.push({ href: "/app/setup", label: "Set-up", match: (p) => p.startsWith("/app/setup") });
+  }
   if (role === "HEADTEACHER" || role === "LA_ADMIN") {
     items.push({ href: "/app/settings", label: "Settings", match: (p) => p.startsWith("/app/settings") });
   }
@@ -132,6 +135,9 @@ export function canAccessPath(role: Role | string, pathname: string): boolean {
   }
   if (pathname.startsWith("/app/settings")) {
     return role === "HEADTEACHER" || role === "LA_ADMIN";
+  }
+  if (pathname.startsWith("/app/setup")) {
+    return ["HEADTEACHER", "SENCO", "SCHOOL_ADMIN"].includes(role);
   }
   if (pathname.startsWith("/app/dpo")) {
     return role === "DPO" || role === "HEADTEACHER";
