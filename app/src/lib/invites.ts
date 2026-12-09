@@ -43,7 +43,14 @@ export async function createPasswordSetToken(params: {
       createdById: params.createdById,
     },
   });
-  return { token, url: inviteUrl(token) };
+  const url = inviteUrl(token);
+  // Q2-ready: queued for whichever email provider is configured; the link is still returned for the screen.
+  const target = await prisma.user.findUnique({ where: { id: params.userId }, select: { email: true } });
+  if (target?.email) {
+    const { queueEmail } = await import("./mail");
+    await queueEmail({ toEmail: target.email, toUserId: params.userId, template: params.purpose === "RESET" ? "reset" : "invite", link: url });
+  }
+  return { token, url };
 }
 
 export function validateNewPassword(password: unknown): string | null {

@@ -746,3 +746,45 @@ model SarRequest {
 
   @@index([tenantId, status])
 }
+
+/// Q2-ready email: every message is queued here first, then sent by whichever provider is configured
+/// (MAIL_PROVIDER). Messages hold a fixed wording and a link only, never pupil details. The link is
+/// cleared once sent, because an invite link is a one-time credential.
+model EmailOutbox {
+  id        String    @id @default(cuid())
+  toUserId  String?
+  toEmail   String
+  template  String
+  link      String?
+  status    String    @default("QUEUED") // QUEUED, SENT, FAILED
+  attempts  Int       @default(0)
+  lastError String?
+  createdAt DateTime  @default(now())
+  sentAt    DateTime?
+
+  @@index([status, createdAt])
+  @@index([toUserId, template, createdAt])
+}
+
+/// H2 and K7: files uploaded for a review contribution, or pupil media (photos, work samples).
+/// Every file is scanned before it is stored and checked by its real type, not its name.
+model Attachment {
+  id           String    @id @default(cuid())
+  tenantId     String
+  pupilId      String
+  kind         String // REVIEW_CONTRIBUTION or MEDIA
+  ownerId      String? // the ReviewContribution id for REVIEW_CONTRIBUTION
+  filename     String
+  fileType     String
+  sizeBytes    Int
+  storageKey   String
+  checksum     String
+  scanEngine   String
+  uploadedById String
+  caption      String?
+  consentId    String? // MEDIA: the consent it relied on
+  hiddenAt     DateTime? // set when the consent is withdrawn; the file is then due for deletion
+  createdAt    DateTime  @default(now())
+
+  @@index([pupilId, kind])
+}

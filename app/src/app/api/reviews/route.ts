@@ -55,7 +55,12 @@ export async function GET(req: Request) {
             contributions: p.contributions.filter((c) => c.contributorUserId === user.id),
           }));
     visible.sort((a, b) => (b.meetingDate?.getTime() ?? 0) - (a.meetingDate?.getTime() ?? 0));
-    return NextResponse.json({ packs: visible, lead });
+    // H2: files sent with each visible contribution.
+    const ids = new Set(visible.flatMap((p) => p.contributions.map((c) => c.id)));
+    const attachments = await prisma.attachment.findMany({ where: { pupilId: pupil.id, kind: "REVIEW_CONTRIBUTION", hiddenAt: null } });
+    const files: Record<string, { id: string; filename: string }[]> = {};
+    for (const a of attachments) if (a.ownerId && ids.has(a.ownerId)) (files[a.ownerId] ??= []).push({ id: a.id, filename: a.filename });
+    return NextResponse.json({ packs: visible, lead, files });
   });
 }
 

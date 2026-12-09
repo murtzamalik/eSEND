@@ -25,6 +25,7 @@ import { DualRegistrationPanel } from "@/components/pupils/DualRegistrationPanel
 import { restrictedSectionsFor } from "@/lib/sections";
 import { DeliveryProgress } from "@/components/pupils/DeliveryProgress";
 import { PupilVoicePanel } from "@/components/pupils/PupilVoicePanel";
+import { MediaPanel } from "@/components/pupils/MediaPanel";
 import { pupilSummary } from "@/lib/pupil-summary";
 import { PlanAmendmentEditor } from "@/components/pupils/PlanAmendmentEditor";
 import { itemMarkers } from "@/lib/plan-changes";
@@ -263,6 +264,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
       />
 
       <PupilVoicePanel pupilId={id} canAdd={user.role === "PUPIL" || (isStaff && user.organisationId === pupil.tenantId)} isPupil={user.role === "PUPIL"} />
+      {user.role !== "PUPIL" && <MediaPanel pupilId={id} canUpload={isStaff && user.organisationId === pupil.tenantId} />}
 
       <ReviewsPanel pupilId={id} contributorOptions={contributorOptions} />
 

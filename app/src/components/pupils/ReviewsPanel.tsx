@@ -33,6 +33,7 @@ const KIND_LABEL: Record<string, string> = { PARENT: "Family", PUPIL: "Pupil's v
 export function ReviewsPanel({ pupilId, contributorOptions }: { pupilId: string; contributorOptions: ContributorOption[] }) {
   const [packs, setPacks] = useState<Pack[]>([]);
   const [lead, setLead] = useState(false);
+  const [files, setFiles] = useState<Record<string, { id: string; filename: string }[]>>({});
   const [msg, setMsg] = useState<string | null>(null);
   const load = useCallback(async () => {
     const res = await fetch(`/api/reviews?pupilId=${pupilId}`);
@@ -40,6 +41,7 @@ export function ReviewsPanel({ pupilId, contributorOptions }: { pupilId: string;
     const d = await res.json();
     setPacks(d.packs);
     setLead(d.lead);
+    setFiles(d.files ?? {});
   }, [pupilId]);
   useEffect(() => {
     void load();
@@ -77,7 +79,7 @@ export function ReviewsPanel({ pupilId, contributorOptions }: { pupilId: string;
           )}
           <ul className="space-y-2">
             {p.contributions.map((c) => (
-              <ContributionRow key={c.id} c={c} lead={lead} frozen={p.status === "FROZEN"} act={act} />
+              <ContributionRow key={c.id} c={c} lead={lead} frozen={p.status === "FROZEN"} act={act} files={files[c.id] ?? []} />
             ))}
           </ul>
           {lead && <LeadTools pack={p} options={contributorOptions} act={act} />}
@@ -93,8 +95,24 @@ export function ReviewsPanel({ pupilId, contributorOptions }: { pupilId: string;
   );
 }
 
-function ContributionRow({ c, lead, frozen, act }: { c: Contribution; lead: boolean; frozen: boolean; act: (b: Record<string, unknown>, ok: string, url?: string) => Promise<boolean> }) {
+function ContributionRow({ c, lead, frozen, act, files }: { c: Contribution; lead: boolean; frozen: boolean; act: (b: Record<string, unknown>, ok: string, url?: string) => Promise<boolean>; files: { id: string; filename: string }[] }) {
   const [text, setText] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [fileMsg, setFileMsg] = useState<string | null>(null);
+  async function upload() {
+    if (!file) return true;
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("kind", "REVIEW_CONTRIBUTION");
+    fd.append("contributionId", c.id);
+    const r = await fetch("/api/attachments", { method: "POST", body: fd });
+    if (!r.ok) {
+      const d = await r.json().catch(() => ({}));
+      setFileMsg(`The file was not accepted: ${String(d.error ?? r.status).replace(/_/g, " ").toLowerCase()}. PDF, Word or photos up to 10 MB.`);
+      return false;
+    }
+    return true;
+  }
   const [open, setOpen] = useState(false);
   const tone = c.status === "RECEIVED" ? "ok" : c.status === "OVERDUE" ? "danger" : "warn";
   return (
@@ -106,6 +124,17 @@ function ContributionRow({ c, lead, frozen, act }: { c: Contribution; lead: bool
         <Badge tone={tone}>{c.status === "RECEIVED" ? `received ${day(c.receivedAt)}` : c.status.toLowerCase()}</Badge>
       </div>
       {c.body && <p className="mt-1 whitespace-pre-wrap">{c.body}</p>}
+      {files.length > 0 && (
+        <ul className="mt-1 text-xs">
+          {files.map((f) => (
+            <li key={f.id}>
+              <a className="underline" href={`/api/attachments/${f.id}`}>
+                {f.filename}
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
       {!frozen && c.status !== "RECEIVED" && (
         <div className="mt-2">
           {!open ? (
@@ -118,10 +147,20 @@ function ContributionRow({ c, lead, frozen, act }: { c: Contribution; lead: bool
               <Button
                 size="sm"
                 disabled={!text.trim()}
-                onClick={() => void act({ action: "receive", contributionId: c.id, body: text }, "Saved.", lead ? "/api/reviews" : "/api/reviews/contribute").then((ok) => ok && setOpen(false))}
+                onClick={async () => {
+                  if (!lead && !(await upload())) return;
+                  const ok = await act({ action: "receive", contributionId: c.id, body: text }, "Saved.", lead ? "/api/reviews" : "/api/reviews/contribute");
+                  if (ok) setOpen(false);
+                }}
               >
                 Send
               </Button>
+              {!lead && (
+                <label className="block text-xs">
+                  Add a file (optional): <input type="file" accept=".pdf,.docx,.png,.jpg,.jpeg" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
+                </label>
+              )}
+              {fileMsg && <p className="text-xs text-red-700">{fileMsg}</p>}
             </div>
           )}
         </div>

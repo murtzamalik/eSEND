@@ -9,6 +9,7 @@ export const ALERT_KINDS = {
   planVersion: "New or amended plans",
   concern: "Concerns raised",
 } as const;
+/** Besides the kinds above, `email: false` in a person's preferences stops alert emails but keeps in-app alerts. */
 export type AlertKind = keyof typeof ALERT_KINDS;
 export const DEFAULT_PREFERENCES: Record<AlertKind, boolean> = { approval: true, overdue: true, review: true, planVersion: true, concern: true };
 
@@ -23,6 +24,9 @@ export async function notify(userIds: (string | null | undefined)[], kind: Alert
   const off = new Set(prefs.filter((p) => (p.json as Record<string, unknown> | null)?.[kind] === false).map((p) => p.userId));
   const targets = ids.filter((id) => !off.has(id));
   for (const userId of targets) await prisma.notification.create({ data: { userId, kind, title, link } });
+  // The email says only that there is something new, with the link (L1).
+  const { queueEmailForUsers } = await import("./mail");
+  await queueEmailForUsers(targets, kind === "review" ? "reviewRequest" : "alert", link);
   return targets.length;
 }
 

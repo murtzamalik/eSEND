@@ -3,6 +3,7 @@ import { notifyOverdue } from "@/lib/notify";
 import { timingSafeEqual } from "crypto";
 import { regenerateAll } from "@/lib/provision-setup";
 import { endExpiredCovers } from "@/lib/staff";
+import { deliverQueued, queueReviewReminders } from "@/lib/mail";
 
 /**
  * Nightly top-up of expected sessions (C3). Call with header `Authorization: Bearer $CRON_SECRET`
@@ -15,5 +16,7 @@ export async function POST(req: Request) {
   if (!ok) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   const coversEnded = await endExpiredCovers();
   const overdueAlerts = await notifyOverdue();
-  return NextResponse.json({ ...(await regenerateAll()), coversEnded, overdueAlerts });
+  const reviewReminders = await queueReviewReminders();
+  const mail = await deliverQueued();
+  return NextResponse.json({ ...(await regenerateAll()), coversEnded, overdueAlerts, reviewReminders, mail });
 }
