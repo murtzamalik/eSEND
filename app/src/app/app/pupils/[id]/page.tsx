@@ -3,7 +3,8 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { assertPupilAccess } from "@/lib/permissions";
-import { canAmendPlan, canImportPlan, canManagePupils, isParentPool } from "@/lib/rbac";
+import { canImportPlan, canManagePupils, isParentPool } from "@/lib/rbac";
+import { mayAmendPlans } from "@/lib/authz";
 import { homeForRole } from "@/lib/nav";
 import { displayName } from "@/lib/pupils";
 import { AccessDenied } from "@/components/ui/AccessDenied";
@@ -117,7 +118,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
   const isSenco = user.role === "SENCO" && user.organisationId === pupil.tenantId;
   const markers = currentPlan ? await itemMarkers(currentPlan.id, currentPlan.extractedJson) : { amended: {}, corrected: [] as string[] };
   const markersFor = (ref: string | null) => (ref ? { amended: (markers.amended as Record<string, { at: string; reason: string }>)[ref] ?? null, corrected: markers.corrected.includes(ref) } : undefined);
-  const laAmends = canAmendPlan(user.role) && Boolean(currentPlan);
+  const laAmends = Boolean(currentPlan) && (await mayAmendPlans(user));
   const hiddenSections = await restrictedSectionsFor(user);
   const planSections = ((currentPlan?.extractedJson as ExtractedPlan | null)?.sections ?? {}) as Record<string, string>;
   const summary = await pupilSummary(id, currentPlan?.id ?? null, family);

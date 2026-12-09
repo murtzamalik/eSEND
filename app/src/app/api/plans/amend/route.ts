@@ -3,15 +3,14 @@ import { notifyPlanChange } from "@/lib/notify";
 import { getSessionUser } from "@/lib/auth";
 import { issueAmendment } from "@/lib/plan-vault";
 import { PlanChangeError } from "@/lib/plan-changes";
-import { requirePupilAccess, withAuthz } from "@/lib/authz";
-import { canAmendPlan } from "@/lib/rbac";
+import { mayAmendPlans, requirePupilAccess, withAuthz } from "@/lib/authz";
 import { cleanText } from "@/lib/input";
 
 /** Issue an LA amendment straight away as a new plan version (J1, J2). Drafts go through /api/plans/drafts. */
 export async function POST(req: Request) {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
-  if (!canAmendPlan(user.role)) return NextResponse.json({ error: "PLAN_AMEND_FORBIDDEN" }, { status: 403 });
+  if (!(await mayAmendPlans(user))) return NextResponse.json({ error: "PLAN_AMEND_FORBIDDEN" }, { status: 403 });
   return withAuthz(async () => {
     const body = await req.json().catch(() => ({}));
     // LA users may only amend plans for pupils at schools in their own area.

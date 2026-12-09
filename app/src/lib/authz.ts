@@ -281,6 +281,13 @@ export async function requireFamilyWrite(user: SessionUser, pupilId: string) {
   if (!link || (link.access ?? "FULL") !== "FULL") throw forbidden("VIEW_ONLY");
 }
 
+/** J6: an LA user may amend plans only while their LA admin has not withdrawn the permission. */
+export async function mayAmendPlans(user: SessionUser) {
+  if (!canAmendPlan(user.role)) return false;
+  const row = await prisma.user.findUnique({ where: { id: user.id }, select: { planAmendAllowed: true } });
+  return row?.planAmendAllowed !== false;
+}
+
 export async function listableTenantIds(user: SessionUser): Promise<string[]> {
   if (!user.organisationId || user.role === "SYSTEM_ADMIN") return [];
   if (!listsWholeSchool(user.role)) return [];

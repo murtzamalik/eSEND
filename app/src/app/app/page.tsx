@@ -7,6 +7,7 @@ import { canManagePupils, isParentPool } from "@/lib/rbac";
 import { blockedPupilIds, dualPupilIds, listableTenantIds, listsWholeSchool } from "@/lib/authz";
 import { displayName } from "@/lib/pupils";
 import { PupilListMeta } from "@/components/pupils/PupilIdentity";
+import { TenantAdmin } from "@/components/admin/TenantAdmin";
 import { Badge, Card, EmptyState, Stat } from "@/components/ui/primitives";
 
 export default async function AppHome() {
@@ -23,6 +24,7 @@ export default async function AppHome() {
           Platform operators do not access pupil PHI from this console. Use tenant provisioning and
           support tools only. Pupil records stay in school / LA workspaces.
         </Card>
+        <TenantAdmin />
       </div>
     );
   }

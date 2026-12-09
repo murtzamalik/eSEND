@@ -130,6 +130,8 @@ model User {
   identityPool        String             @default("professional")
   /// A3: plan sections (letters A-K) this person may not see, set by the headteacher or school admin.
   restrictedSections  Json?
+  /// J6: for LA users, whether they may draft and issue plan amendments. LA admins grant and withdraw it.
+  planAmendAllowed    Boolean            @default(true)
   createdAt           DateTime           @default(now())
   updatedAt           DateTime           @updatedAt
   sessions            Session[]

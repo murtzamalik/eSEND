@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { homeForRole } from "@/lib/nav";
 import { AccessDenied } from "@/components/ui/AccessDenied";
 import { SettingsForm } from "./ui";
+import { AmendPermissions } from "@/components/admin/AmendPermissions";
 
 export default async function SettingsPage() {
   const user = await getSessionUser();
@@ -25,6 +26,7 @@ export default async function SettingsPage() {
         </p>
       </div>
       <SettingsForm schools={schools} />
+      {user.role === "LA_ADMIN" && <AmendPermissions />}
     </div>
   );
 }

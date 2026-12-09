@@ -3,8 +3,7 @@ import { notifyPlanChange } from "@/lib/notify";
 import type { Prisma } from "@prisma/client";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { AuthzError, requirePupilAccess, withAuthz } from "@/lib/authz";
-import { canAmendPlan } from "@/lib/rbac";
+import { AuthzError, mayAmendPlans, requirePupilAccess, withAuthz } from "@/lib/authz";
 import { issueAmendment } from "@/lib/plan-vault";
 import { PlanChangeError, resolveChanges } from "@/lib/plan-changes";
 import { cleanText } from "@/lib/input";
@@ -17,7 +16,7 @@ import { writeAudit } from "@/lib/audit";
 async function guard(pupilId: unknown) {
   const user = await getSessionUser();
   if (!user) throw new AuthzError("UNAUTHENTICATED", 401);
-  if (!canAmendPlan(user.role)) throw new AuthzError("PLAN_AMEND_FORBIDDEN", 403);
+  if (!(await mayAmendPlans(user))) throw new AuthzError("PLAN_AMEND_FORBIDDEN", 403);
   const pupil = await requirePupilAccess(user, String(pupilId || ""), "plan");
   return { user, pupil };
 }
