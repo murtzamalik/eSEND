@@ -13,13 +13,16 @@ export function weeklySessionsFromWording(text: string | null | undefined): numb
   const t = text.toLowerCase();
   if (/\b(daily|every day|each day)\b/.test(t)) return 5;
   const m =
-    t.match(/\b(\d+|once|one|twice|two|three|thrice|four|five)\s*(?:x|times|sessions?|lessons?)?\s*(?:of\s+\d+\s*(?:mins?|minutes?|hours?)\s*)?(?:a|per|each|every)\s+week/) ||
+    t.match(/\b(\d+|once|one|twice|two|three|thrice|four|five)\s*(?:x|×|times|sessions?|lessons?)\s*(?:of\s+)?(?:\d+\s*(?:mins?|minutes?|hours?|hrs?)\s*)?(?:a|per|each|every)\s+week/) ||
+    t.match(/\b(\d+|once|one|twice|two|three|thrice|four|five)\s*(?:of\s+\d+\s*(?:mins?|minutes?|hours?)\s*)?(?:a|per|each|every)\s+week/) ||
     t.match(/\b(\d+|once|one|twice|two|three|thrice|four|five)\s*(?:x|times)\b[^.;]*\bweekly\b/) ||
     t.match(/\b(once|twice)\s+weekly\b/);
   if (m) {
     const n = /^\d+$/.test(m[1]) ? Number(m[1]) : WORDS[m[1]];
     return n > 0 && n <= 10 ? n : null;
   }
+  // "15 hours per week" or "90 minutes a week" is a total amount of time, not a number of sessions
+  if (/\d+\s*(?:mins?|minutes?|hours?|hrs?)\s*(?:a|per|each|every)\s+week/.test(t)) return null;
   if (/\b(weekly|every week|each week|a week|per week)\b/.test(t)) return 1;
   return null;
 }

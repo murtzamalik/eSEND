@@ -171,6 +171,19 @@ describe("delivery set-up prompts and schedule mismatch (J3, C6)", () => {
     expect(scheduleDiffersFromPlan({ frequencyText: "twice weekly", scheduleJson: { daysOfWeek: [1, 3] } })).toBeNull();
   });
 
+  it("reads 'N x M minutes per week' as N sessions, and a weekly total of time as unclear", () => {
+    // wording from the sample EHCP (docs/EHCP_Example.docx)
+    expect(weeklySessionsFromWording("4 x 30 minutes per week, 1:1 or group of no more than 3.")).toBe(4);
+    expect(weeklySessionsFromWording("2 x 20 minutes per week.")).toBe(2);
+    expect(weeklySessionsFromWording("1 x 30 minutes per week.")).toBe(1);
+    expect(weeklySessionsFromWording("3 times of 45 minutes a week")).toBe(3);
+    expect(weeklySessionsFromWording("Once a week")).toBe(1);
+    expect(weeklySessionsFromWording("15 hours per week (1:1 and small group, as specified in the plan).")).toBeNull();
+    expect(weeklySessionsFromWording("1 x 45 minutes per fortnight, plus termly programme review with school staff.")).toBeNull();
+    expect(scheduleDiffersFromPlan({ frequencyText: "4 x 30 minutes per week", scheduleJson: { daysOfWeek: [1, 2, 3, 4] } })).toBeNull();
+    expect(scheduleDiffersFromPlan({ frequencyText: "4 x 30 minutes per week", scheduleJson: { daysOfWeek: [1, 2] } })).toEqual({ planned: 4, scheduled: 2 });
+  });
+
   it("lists what to update after a new version", async () => {
     db.ehcpVersion.rows.length = 0;
     db.provisionItem.rows.length = 0;
