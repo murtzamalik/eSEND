@@ -65,6 +65,14 @@ export function navForRole(role: Role | string | undefined | null): NavItem[] {
     });
   }
 
+  if (canManagePupils(role as Role)) {
+    items.push({
+      href: "/app/staff",
+      label: "Staff",
+      match: (p) => p.startsWith("/app/staff"),
+    });
+  }
+
   if (OVERSIGHT_ROLES.includes(role)) {
     items.push({
       href: "/app/oversight",
@@ -107,6 +115,9 @@ export function canAccessPath(role: Role | string, pathname: string): boolean {
   }
   if (pathname.startsWith("/app/my-day")) {
     return ["SENCO", "TA", "TEACHER"].includes(role);
+  }
+  if (pathname.startsWith("/app/staff")) {
+    return canManagePupils(role as Role);
   }
   if (pathname.startsWith("/app/oversight")) {
     return OVERSIGHT_ROLES.includes(role);

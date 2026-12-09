@@ -3,9 +3,11 @@
  * Run nightly, e.g. `npx tsx scripts/generate-sessions.ts`, or call POST /api/cron/sessions.
  */
 import { regenerateAll } from "../src/lib/provision-setup";
+import { endExpiredCovers } from "../src/lib/staff";
 import { prisma } from "../src/lib/db";
 
-regenerateAll()
+endExpiredCovers()
+  .then(() => regenerateAll())
   .then((r) => console.log(`Checked ${r.pupils} pupils, created ${r.created} expected sessions.`))
   .catch((e) => {
     console.error(e);

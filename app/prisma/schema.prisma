@@ -620,3 +620,21 @@ model AuditEvent {
   @@index([tenantId, createdAt])
   @@index([entityType, entityId])
 }
+
+/// Temporary cover (C8): while active, `coverUserId` delivers and records everything assigned to
+/// `absentUserId`. Pupil assignments added for the cover are removed again when it ends.
+model CoverArrangement {
+  id                 String    @id @default(cuid())
+  tenantId           String
+  absentUserId       String
+  coverUserId        String
+  startsAt           DateTime
+  endsAt             DateTime
+  addedAssignmentIds Json?
+  createdById        String
+  createdAt          DateTime  @default(now())
+  endedAt            DateTime?
+
+  @@index([coverUserId, endedAt])
+  @@index([absentUserId, endedAt])
+}

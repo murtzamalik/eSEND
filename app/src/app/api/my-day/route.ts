@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { blockedPupilIds } from "@/lib/authz";
+import { coveredUserIds } from "@/lib/staff";
 import { startOfDay, endOfDay } from "date-fns";
 
 export async function GET() {
@@ -15,7 +16,8 @@ export async function GET() {
   const sessions = await prisma.expectedSession.findMany({
     where: {
       startsAt: { gte: from, lte: to },
-      provisionItem: { assigneeUserId: user.id },
+      // Own provision, plus anyone this person is covering for today (C8).
+      provisionItem: { assigneeUserId: { in: [user.id, ...(await coveredUserIds(user.id))] } },
       pupilId: { notIn: await blockedPupilIds(user.id) },
     },
     include: { provisionItem: true, pupil: true, deliveryRecord: true },

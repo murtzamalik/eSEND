@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { timingSafeEqual } from "crypto";
 import { regenerateAll } from "@/lib/provision-setup";
+import { endExpiredCovers } from "@/lib/staff";
 
 /**
  * Nightly top-up of expected sessions (C3). Call with header `Authorization: Bearer $CRON_SECRET`
@@ -11,5 +12,6 @@ export async function POST(req: Request) {
   const given = (req.headers.get("authorization") || "").replace(/^Bearer\s+/i, "");
   const ok = Boolean(secret) && given.length === secret!.length && timingSafeEqual(Buffer.from(given), Buffer.from(secret!));
   if (!ok) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
-  return NextResponse.json(await regenerateAll());
+  const coversEnded = await endExpiredCovers();
+  return NextResponse.json({ ...(await regenerateAll()), coversEnded });
 }
