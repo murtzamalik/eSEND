@@ -69,6 +69,12 @@ export function ReviewsPanel({ pupilId, contributorOptions }: { pupilId: string;
             <span className="flex gap-1">
               {p.postponedFrom && <Badge tone="warn">moved from {day(p.postponedFrom)}</Badge>}
               <Badge tone={p.status === "FROZEN" ? "info" : "neutral"}>{p.status === "FROZEN" ? "pack circulated" : "being prepared"}</Badge>
+              {lead && p.status === "FROZEN" && (
+                <span className="text-xs">
+                  <a className="underline" href={`/api/reviews/${p.id}/export?format=docx`}>Word</a>{" · "}
+                  <a className="underline" href={`/api/reviews/${p.id}/export?format=html`} target="_blank" rel="noopener">Print or PDF</a>
+                </span>
+              )}
             </span>
           </div>
           {p.postponedReason && <p className="text-[var(--ink-muted)]">Reason for moving: {p.postponedReason}</p>}
