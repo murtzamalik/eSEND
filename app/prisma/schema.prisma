@@ -460,6 +460,9 @@ model Comment {
   approvalStatus ApprovalStatus @default(APPROVED)
   createdAt      DateTime       @default(now())
   withdrawnAt    DateTime?
+  /// D4: earlier wordings, oldest first: [{ body, editedAt }]. The current wording is `body`.
+  previousJson   Json?
+  editedAt       DateTime?
 }
 
 model Report {

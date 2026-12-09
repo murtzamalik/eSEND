@@ -260,19 +260,27 @@ function EntryTools({ item, mine, canWithdrawAny, isFamily, onDone }: { item: It
   const [text, setText] = useState("");
   const [history, setHistory] = useState<{ version: number; editedAt: string; comment: string | null; snapshotJson: { body?: string; note?: string; status?: string } }[]>([]);
   const [err, setErr] = useState<string | null>(null);
+  const [why, setWhy] = useState("");
+  const [status, setStatus] = useState(item.status ?? "DELIVERED");
   if (!kind || item.status === "WITHDRAWN") return null;
   const canWithdraw = mine || canWithdrawAny;
-  const canEdit = mine && kind === "observation";
+  const canEdit = mine;
   const canHistory = !isFamily && kind !== "comment";
   if (!canWithdraw && !canEdit && !canHistory) return null;
 
   async function submit() {
     setErr(null);
-    const res = await fetch("/api/entries", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(mode === "edit" ? { kind, id: item.id, action: "edit", body: text } : { kind, id: item.id, action: "withdraw", reason: text }),
-    });
+    const json = { "Content-Type": "application/json" };
+    const res =
+      mode === "edit" && kind === "comment"
+        ? await fetch(`/api/comments/${item.id}`, { method: "PATCH", headers: json, body: JSON.stringify({ body: text }) })
+        : mode === "edit" && kind === "delivery"
+          ? await fetch(`/api/delivery/${item.id}`, { method: "PATCH", headers: json, body: JSON.stringify({ note: text.trim() ? text : undefined, status, why }) })
+          : await fetch("/api/entries", {
+              method: "POST",
+              headers: json,
+              body: JSON.stringify(mode === "edit" ? { kind, id: item.id, action: "edit", body: text } : { kind, id: item.id, action: "withdraw", reason: text }),
+            });
     if (!res.ok) return setErr("That did not work. Please try again.");
     setMode(null);
     setText("");
@@ -289,7 +297,7 @@ function EntryTools({ item, mine, canWithdrawAny, isFamily, onDone }: { item: It
     <div className="mt-2 space-y-2 text-xs">
       <div className="flex gap-3">
         {canEdit && (
-          <button className="underline" onClick={() => { setMode("edit"); setText(item.summary); }}>
+          <button className="underline" onClick={() => { setMode("edit"); setText(kind === "delivery" ? "" : item.summary); setWhy(""); }}>
             Edit
           </button>
         )}
@@ -309,12 +317,24 @@ function EntryTools({ item, mine, canWithdrawAny, isFamily, onDone }: { item: It
           <textarea
             className={`${field} min-h-12 flex-1`}
             maxLength={mode === "edit" ? 5000 : 500}
-            placeholder={mode === "withdraw" ? "Why are you withdrawing this? (kept on record)" : ""}
+            placeholder={mode === "withdraw" ? "Why are you withdrawing this? (kept on record)" : kind === "delivery" ? "Corrected note (optional)" : ""}
             value={text}
             onChange={(e) => setText(e.target.value)}
           />
-          <Button size="sm" disabled={!text.trim()} onClick={() => void submit()}>
-            {mode === "edit" ? "Save (goes back for approval)" : "Withdraw"}
+          {mode === "edit" && kind === "delivery" && (
+            <>
+              <select className={field} value={status} onChange={(e) => setStatus(e.target.value)}>
+                {["DELIVERED", "PARTIAL", "MISSED", "CANCELLED", "ALTERED"].map((x) => (
+                  <option key={x} value={x}>
+                    {x.toLowerCase()}
+                  </option>
+                ))}
+              </select>
+              <input className={field} placeholder="What was wrong? (kept on record)" value={why} onChange={(e) => setWhy(e.target.value)} />
+            </>
+          )}
+          <Button size="sm" disabled={kind === "delivery" && mode === "edit" ? !why.trim() : !text.trim()} onClick={() => void submit()}>
+            {mode === "edit" ? (kind === "delivery" ? "Save correction" : "Save (may go back for approval)") : "Withdraw"}
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setMode(null)}>
             Cancel
