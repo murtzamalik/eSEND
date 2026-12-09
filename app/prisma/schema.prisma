@@ -79,13 +79,18 @@ enum PupilStatus {
 }
 
 model Organisation {
-  id        String       @id @default(cuid())
+  id        String         @id @default(cuid())
   name      String
   type      OrgType
-  createdAt DateTime     @default(now())
-  updatedAt DateTime     @updatedAt
+  /// For SCHOOL organisations: the local authority (type LA) that LA users act for.
+  /// LA users can only reach pupils whose home school points at their LA.
+  laId      String?
+  la        Organisation?  @relation("SchoolLa", fields: [laId], references: [id])
+  schools   Organisation[] @relation("SchoolLa")
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
   users     User[]
-  pupils    Pupil[]      @relation("HomeSchool")
+  pupils    Pupil[]        @relation("HomeSchool")
   settings  OrgSetting[]
 }
 
@@ -102,28 +107,57 @@ model OrgSetting {
 }
 
 model User {
-  id             String        @id @default(cuid())
-  email          String        @unique
-  name           String
-  passwordHash   String
-  role           Role
-  organisationId String?
-  organisation   Organisation? @relation(fields: [organisationId], references: [id])
-  mfaEnabled     Boolean       @default(false)
-  mfaSecret      String?
-  accessRevokedAt DateTime?
-  accessExpiresAt DateTime?
-  identityPool   String        @default("professional")
-  createdAt      DateTime      @default(now())
-  updatedAt      DateTime      @updatedAt
-  sessions       Session[]
-  pupilAssignments PupilAssignment[]
-  parentLinks    ParentPupilLink[] @relation("ParentUser")
-  deliveryRecords DeliveryRecord[]
-  observations   Observation[]
-  comments       Comment[]
-  reports        Report[]
-  auditEvents    AuditEvent[]  @relation("AuditActor")
+  id                  String             @id @default(cuid())
+  email               String             @unique
+  name                String
+  passwordHash        String
+  role                Role
+  organisationId      String?
+  organisation        Organisation?      @relation(fields: [organisationId], references: [id])
+  mfaEnabled          Boolean            @default(false)
+  /// Base32 TOTP secret (RFC 6238). Null until the user completes enrolment.
+  mfaSecret           String?
+  /// Secret generated at first MFA login, promoted to mfaSecret once a valid code is entered.
+  mfaPendingSecret    String?
+  /// Last accepted TOTP time step, so a code cannot be replayed.
+  mfaLastUsedStep     Int?
+  failedLoginCount    Int                @default(0)
+  lockedUntil         DateTime?
+  /// True while the account waits for its owner to set a password via a one-time invite link.
+  passwordSetRequired Boolean            @default(false)
+  accessRevokedAt     DateTime?
+  accessExpiresAt     DateTime?
+  identityPool        String             @default("professional")
+  /// A3: plan sections (letters A-K) this person may not see, set by the headteacher or school admin.
+  restrictedSections  Json?
+  /// J6: for LA users, whether they may draft and issue plan amendments. LA admins grant and withdraw it.
+  planAmendAllowed    Boolean            @default(true)
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  sessions            Session[]
+  pupilAssignments    PupilAssignment[]
+  parentLinks         ParentPupilLink[]  @relation("ParentUser")
+  deliveryRecords     DeliveryRecord[]
+  observations        Observation[]
+  comments            Comment[]
+  reports             Report[]
+  auditEvents         AuditEvent[]       @relation("AuditActor")
+  passwordSetTokens   PasswordSetToken[]
+}
+
+/// One-time link that lets a user set their own password (parent invites, resets).
+model PasswordSetToken {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  tokenHash   String    @unique
+  purpose     String    @default("INVITE")
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
 }
 
 model Session {
@@ -138,37 +172,42 @@ model Session {
 }
 
 model Pupil {
-  id               String            @id @default(cuid())
-  tenantId         String
-  homeSchool       Organisation      @relation("HomeSchool", fields: [tenantId], references: [id])
-  legalName        String
-  preferredName    String?
-  dateOfBirth      DateTime
-  upn              String?
-  admissionNumber  String?
-  sex              String?
-  yearGroup        String?
-  tutorGroup       String?
-  homeLanguage     String?
-  senStatus        String?           // NONE | SEN_SUPPORT | EHCP
-  startDate        DateTime?
-  status           PupilStatus       @default(ACTIVE)
-  leftAt           DateTime?
-  createdAt        DateTime          @default(now())
-  updatedAt        DateTime          @updatedAt
-  assignments      PupilAssignment[]
-  parentLinks      ParentPupilLink[]
-  dualLinks        DualRegistration[]
-  plans            EhcpVersion[]
-  provisions       ProvisionItem[]
-  outcomes         Outcome[]
-  expectedSessions ExpectedSession[]
-  deliveryRecords  DeliveryRecord[]
-  observations     Observation[]
-  accessBlocks     AccessBlock[]
-  reviewPacks      ReviewPack[]
-  concerns         Concern[]
-  aboutMe          AboutMeProfile?
+  id                 String             @id @default(cuid())
+  tenantId           String
+  homeSchool         Organisation       @relation("HomeSchool", fields: [tenantId], references: [id])
+  legalName          String
+  preferredName      String?
+  dateOfBirth        DateTime
+  upn                String?
+  admissionNumber    String?
+  sex                String?
+  yearGroup          String?
+  tutorGroup         String?
+  homeLanguage       String?
+  senStatus          String? // NONE | SEN_SUPPORT | EHCP
+  startDate          DateTime?
+  status             PupilStatus        @default(ACTIVE)
+  leftAt             DateTime?
+  /// A9: who holds the rights once the pupil is over compulsory school age: PARENT (until decided),
+  /// YOUNG_PERSON, or REPRESENTATIVE (a parent acting for a young person who lacks capacity).
+  rightsHolder       String?
+  rightsDecidedAt    DateTime?
+  rightsDecisionJson Json?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  assignments        PupilAssignment[]
+  parentLinks        ParentPupilLink[]
+  dualLinks          DualRegistration[]
+  plans              EhcpVersion[]
+  provisions         ProvisionItem[]
+  outcomes           Outcome[]
+  expectedSessions   ExpectedSession[]
+  deliveryRecords    DeliveryRecord[]
+  observations       Observation[]
+  accessBlocks       AccessBlock[]
+  reviewPacks        ReviewPack[]
+  concerns           Concern[]
+  aboutMe            AboutMeProfile?
 
   @@unique([tenantId, upn])
   @@index([tenantId, status])
@@ -176,12 +215,16 @@ model Pupil {
 }
 
 model DualRegistration {
-  id            String   @id @default(cuid())
-  pupilId       String
-  pupil         Pupil    @relation(fields: [pupilId], references: [id])
-  otherTenantId String
-  label         String?
-  createdAt     DateTime @default(now())
+  id              String    @id @default(cuid())
+  pupilId         String
+  pupil           Pupil     @relation(fields: [pupilId], references: [id])
+  otherTenantId   String
+  label           String?
+  /// A10: what leaders and staff at the second school may do: READ, or RECORD (also add notes and session records).
+  secondSchoolMay String    @default("READ")
+  createdById     String?
+  endedAt         DateTime?
+  createdAt       DateTime  @default(now())
 }
 
 model PupilAssignment {
@@ -205,6 +248,8 @@ model ParentPupilLink {
   hasParentalResponsibility Boolean @default(true)
   label                     String?
   rightsHolder              Boolean @default(false)
+  /// A8: FULL (read, comment, contribute) or VIEW_ONLY (read only). Decided by the home school.
+  access                    String  @default("FULL")
 }
 
 model AccessBlock {
@@ -347,29 +392,29 @@ model ExpectedSession {
 }
 
 model DeliveryRecord {
-  id                String          @id @default(cuid())
+  id                String           @id @default(cuid())
   pupilId           String
-  pupil             Pupil           @relation(fields: [pupilId], references: [id])
+  pupil             Pupil            @relation(fields: [pupilId], references: [id])
   provisionItemId   String
-  provisionItem     ProvisionItem   @relation(fields: [provisionItemId], references: [id])
-  expectedSessionId String?         @unique
+  provisionItem     ProvisionItem    @relation(fields: [provisionItemId], references: [id])
+  expectedSessionId String?          @unique
   expectedSession   ExpectedSession? @relation(fields: [expectedSessionId], references: [id])
   tenantId          String
   planVersionId     String
   authorId          String
-  author            User            @relation(fields: [authorId], references: [id])
+  author            User             @relation(fields: [authorId], references: [id])
   authorRole        Role
   status            DeliveryStatus
   reason            String?
   note              String?
   occurredAt        DateTime
   durationMinutes   Int?
-  approvalStatus    ApprovalStatus  @default(SUBMITTED)
-  audience          Audience        @default(STAFF)
-  version           Int             @default(1)
-  lateEntry         Boolean         @default(false)
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  approvalStatus    ApprovalStatus   @default(SUBMITTED)
+  audience          Audience         @default(STAFF)
+  version           Int              @default(1)
+  lateEntry         Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
   history           RecordHistory[]
 }
 
@@ -420,14 +465,17 @@ model Comment {
   approvalStatus ApprovalStatus @default(APPROVED)
   createdAt      DateTime       @default(now())
   withdrawnAt    DateTime?
+  /// D4: earlier wordings, oldest first: [{ body, editedAt }]. The current wording is `body`.
+  previousJson   Json?
+  editedAt       DateTime?
 }
 
 model Report {
-  id          String          @id @default(cuid())
+  id          String           @id @default(cuid())
   pupilId     String
   tenantId    String
   authorId    String
-  author      User            @relation(fields: [authorId], references: [id])
+  author      User             @relation(fields: [authorId], references: [id])
   authorRole  Role
   frequency   String
   periodStart DateTime
@@ -435,8 +483,8 @@ model Report {
   body        String
   audience    Audience
   wordCount   Int
-  lateEntry   Boolean         @default(false)
-  createdAt   DateTime        @default(now())
+  lateEntry   Boolean          @default(false)
+  createdAt   DateTime         @default(now())
   addenda     ReportAddendum[]
 }
 
@@ -470,17 +518,6 @@ model AboutMeProfile {
   updatedAt DateTime @updatedAt
 }
 
-model PupilVoice {
-  id            String   @id @default(cuid())
-  pupilId       String
-  tenantId      String
-  content       String
-  captureMethod String
-  scribedById   String?
-  pupilAgrees   Boolean?
-  createdAt     DateTime @default(now())
-}
-
 model ReviewPack {
   id                 String               @id @default(cuid())
   pupilId            String
@@ -495,37 +532,46 @@ model ReviewPack {
   laDecisionBy       DateTime?
   decisionLetterDate DateTime?
   appealDeadline     DateTime?
+  /// Review postponed (I7): new date and why.
+  postponedFrom      DateTime?
+  postponedReason    String?
+  createdById        String?
   createdAt          DateTime             @default(now())
   contributions      ReviewContribution[]
 }
 
 model ReviewContribution {
-  id           String     @id @default(cuid())
-  reviewPackId String
-  reviewPack   ReviewPack @relation(fields: [reviewPackId], references: [id])
-  contributor  String
-  dueDate      DateTime?
-  receivedAt   DateTime?
-  status       String     @default("OUTSTANDING")
-  body         String?
+  id                String     @id @default(cuid())
+  reviewPackId      String
+  reviewPack        ReviewPack @relation(fields: [reviewPackId], references: [id])
+  contributor       String
+  dueDate           DateTime?
+  receivedAt        DateTime?
+  status            String     @default("OUTSTANDING")
+  body              String?
+  /// PARENT, PUPIL, SCHOOL or PROFESSIONAL.
+  kind              String     @default("PROFESSIONAL")
+  /// The account invited to write it (a linked parent or a professional), if they have one.
+  contributorUserId String?
+  submittedById     String?
 }
 
 model Concern {
-  id           String   @id @default(cuid())
+  id           String    @id @default(cuid())
   pupilId      String
-  pupil        Pupil    @relation(fields: [pupilId], references: [id])
+  pupil        Pupil     @relation(fields: [pupilId], references: [id])
   tenantId     String
   raisedById   String
   targetType   String?
   targetId     String?
   type         String
-  status       String   @default("RAISED")
+  status       String    @default("RAISED")
   body         String
   ackDueAt     DateTime?
   respondDueAt DateTime?
-  escalated    Boolean  @default(false)
-  legalHold    Boolean  @default(false)
-  createdAt    DateTime @default(now())
+  escalated    Boolean   @default(false)
+  legalHold    Boolean   @default(false)
+  createdAt    DateTime  @default(now())
 }
 
 model ConsentRecord {
@@ -557,14 +603,27 @@ model DeletionCertificate {
   detailsJson  Json
 }
 
+/// Data breach log (K8). The ICO reporting decision and its reason are recorded either way.
 model BreachIncident {
-  id         String    @id @default(cuid())
-  tenantId   String
-  summary    String
-  detectedAt DateTime  @default(now())
-  notifiedAt DateTime?
-  status     String    @default("OPEN")
-  logJson    Json?
+  id              String    @id @default(cuid())
+  tenantId        String
+  summary         String
+  detectedAt      DateTime  @default(now())
+  notifiedAt      DateTime?
+  status          String    @default("OPEN")
+  logJson         Json?
+  /// LOW, MEDIUM or HIGH risk to the people affected.
+  risk            String?
+  dataInvolved    String?
+  peopleAffected  Int?
+  containedAt     DateTime?
+  /// REPORT or NOT_REPORT, with the reason.
+  icoDecision     String?
+  icoReason       String?
+  reportedToIcoAt DateTime?
+  peopleToldAt    DateTime?
+  closedAt        DateTime?
+  createdById     String?
 }
 
 model NotificationPreference {
@@ -589,4 +648,166 @@ model AuditEvent {
 
   @@index([tenantId, createdAt])
   @@index([entityType, entityId])
+}
+
+/// Temporary cover (C8): while active, `coverUserId` delivers and records everything assigned to
+/// `absentUserId`. Pupil assignments added for the cover are removed again when it ends.
+model CoverArrangement {
+  id                 String    @id @default(cuid())
+  tenantId           String
+  absentUserId       String
+  coverUserId        String
+  startsAt           DateTime
+  endsAt             DateTime
+  addedAssignmentIds Json?
+  createdById        String
+  createdAt          DateTime  @default(now())
+  endedAt            DateTime?
+
+  @@index([coverUserId, endedAt])
+  @@index([absentUserId, endedAt])
+}
+
+/// LA amendment being prepared (J1). Visible only to LA users with plan access until issued.
+model PlanAmendmentDraft {
+  id               String    @id @default(cuid())
+  pupilId          String
+  tenantId         String
+  basedOnVersionId String
+  changesJson      Json
+  reason           String?
+  effectiveDate    DateTime?
+  authorityRef     String?
+  status           String    @default("DRAFT")
+  issuedVersionId  String?
+  createdById      String
+  updatedById      String?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([pupilId, status])
+}
+
+/// The pupil's own views (H3), with how they were captured and who helped.
+model PupilVoice {
+  id             String         @id @default(cuid())
+  pupilId        String
+  tenantId       String
+  body           String
+  /// SPOKEN, WRITTEN, SYMBOLS, DRAWING, SIGNED or OTHER.
+  method         String
+  /// "Own words, no help" or who helped and how, e.g. "TA scribed".
+  helpedBy       String?
+  helperUserId   String?
+  /// The pupil agreed this is what they meant (when someone else wrote it down).
+  pupilAgrees    Boolean?
+  recordedById   String
+  recordedByRole Role
+  audience       Audience       @default(PARENT)
+  approvalStatus ApprovalStatus @default(SUBMITTED)
+  approvedById   String?
+  createdAt      DateTime       @default(now())
+
+  @@index([pupilId, createdAt])
+}
+
+/// In-app alert (L1, L2). Carries a link and a neutral title only, never record content.
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  kind      String
+  title     String
+  link      String
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+
+  @@index([userId, readAt])
+}
+
+/// Per-school settings (E8, K6, I4). Missing keys fall back to the defaults in lib/settings.ts.
+model SchoolSetting {
+  id          String   @id @default(cuid())
+  tenantId    String   @unique
+  json        Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+/// Subject access request (K3): the draft pack is reviewed and redacted before release.
+model SarRequest {
+  id                    String    @id @default(cuid())
+  pupilId               String
+  tenantId              String
+  requesterName         String
+  requesterRelationship String?
+  receivedAt            DateTime
+  dueAt                 DateTime
+  status                String    @default("OPEN")
+  redactionsJson        Json?
+  createdById           String
+  releasedAt            DateTime?
+  releasedById          String?
+  createdAt             DateTime  @default(now())
+
+  @@index([tenantId, status])
+}
+
+/// Q2-ready email: every message is queued here first, then sent by whichever provider is configured
+/// (MAIL_PROVIDER). Messages hold a fixed wording and a link only, never pupil details. The link is
+/// cleared once sent, because an invite link is a one-time credential.
+model EmailOutbox {
+  id        String    @id @default(cuid())
+  toUserId  String?
+  toEmail   String
+  template  String
+  link      String?
+  status    String    @default("QUEUED") // QUEUED, SENT, FAILED
+  attempts  Int       @default(0)
+  lastError String?
+  createdAt DateTime  @default(now())
+  sentAt    DateTime?
+
+  @@index([status, createdAt])
+  @@index([toUserId, template, createdAt])
+}
+
+/// H2 and K7: files uploaded for a review contribution, or pupil media (photos, work samples).
+/// Every file is scanned before it is stored and checked by its real type, not its name.
+model Attachment {
+  id           String    @id @default(cuid())
+  tenantId     String
+  pupilId      String
+  kind         String // REVIEW_CONTRIBUTION or MEDIA
+  ownerId      String? // the ReviewContribution id for REVIEW_CONTRIBUTION
+  filename     String
+  fileType     String
+  sizeBytes    Int
+  storageKey   String
+  checksum     String
+  scanEngine   String
+  uploadedById String
+  caption      String?
+  consentId    String? // MEDIA: the consent it relied on
+  hiddenAt     DateTime? // set when the consent is withdrawn; the file is then due for deletion
+  createdAt    DateTime  @default(now())
+
+  @@index([pupilId, kind])
+}
+
+/// K9: a proposal to dispose of records whose retention period has ended. Two people: one proposes,
+/// another approves. Nothing is deleted until approved, and never while a legal hold or open SAR applies.
+model DisposalRequest {
+  id            String    @id @default(cuid())
+  tenantId      String
+  scope         String // PUPIL_RECORD or WITHDRAWN_MEDIA
+  pupilId       String?
+  reason        String
+  status        String    @default("PROPOSED") // PROPOSED, DONE, REJECTED
+  proposedById  String
+  decidedById   String?
+  decidedAt     DateTime?
+  certificateId String?
+  createdAt     DateTime  @default(now())
+
+  @@index([tenantId, status])
 }

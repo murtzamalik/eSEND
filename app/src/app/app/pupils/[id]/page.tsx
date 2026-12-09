@@ -3,14 +3,37 @@ import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { assertPupilAccess } from "@/lib/permissions";
-import { canImportPlan, canManagePupils } from "@/lib/rbac";
+import { canImportPlan, canManagePupils, isParentPool } from "@/lib/rbac";
+import { mayAmendPlans } from "@/lib/authz";
 import { homeForRole } from "@/lib/nav";
 import { displayName } from "@/lib/pupils";
 import { AccessDenied } from "@/components/ui/AccessDenied";
 import { PupilIdentityCard } from "@/components/pupils/PupilIdentity";
 import { PupilAccessPanel } from "@/components/pupils/PupilAccessPanel";
-import { Badge, Card, Stat } from "@/components/ui/primitives";
+import { Badge, Card } from "@/components/ui/primitives";
 import { PupilActions } from "./ui";
+import { PlanVersions } from "@/components/pupils/PlanVersions";
+import { EvidenceTimeline } from "@/components/pupils/EvidenceTimeline";
+import { AccessBlocksPanel } from "@/components/pupils/AccessBlocksPanel";
+import { GapsAndActions } from "@/components/pupils/GapsAndActions";
+import { AboutMe } from "@/components/pupils/AboutMe";
+import { ProvisionSetup, type SetupItem } from "@/components/pupils/ProvisionSetup";
+import { OutcomeMeasures } from "@/components/pupils/OutcomeMeasures";
+import { ConcernsPanel } from "@/components/pupils/ConcernsPanel";
+import { PlanSections } from "@/components/pupils/PlanSections";
+import { DualRegistrationPanel } from "@/components/pupils/DualRegistrationPanel";
+import { restrictedSectionsFor } from "@/lib/sections";
+import { DeliveryProgress } from "@/components/pupils/DeliveryProgress";
+import { PupilVoicePanel } from "@/components/pupils/PupilVoicePanel";
+import { MediaPanel } from "@/components/pupils/MediaPanel";
+import { RightsPanel } from "@/components/pupils/RightsPanel";
+import { pupilSummary } from "@/lib/pupil-summary";
+import { PlanAmendmentEditor } from "@/components/pupils/PlanAmendmentEditor";
+import { itemMarkers } from "@/lib/plan-changes";
+import { ReviewsPanel, type ContributorOption } from "@/components/pupils/ReviewsPanel";
+import { deliverySetupPrompts, scheduleDiffersFromPlan } from "@/lib/setup-prompts";
+import { CONCERN_LABELS, CONCERN_TYPES, mayRaise } from "@/lib/concerns";
+import type { ExtractedPlan } from "@/lib/ehcp-extract";
 /* Callers: /app/pupils/[id]. APIs: access panel → /api/pupils/:id/access. User: TA/Teacher visibility + per-pupil parents. */
 
 export default async function PupilPage({ params }: { params: Promise<{ id: string }> }) {
@@ -52,13 +75,60 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
     where: { pupilId: id },
     orderBy: { versionNumber: "desc" },
   });
-  const provisions = await prisma.provisionItem.findMany({
-    where: { pupilId: id, ...(plan ? { planVersionId: plan.id } : {}) },
+  // Provision shown is from the plan in force, not one still awaiting activation.
+  const currentPlan = await prisma.ehcpVersion.findFirst({
+    where: { pupilId: id, status: "CURRENT" },
+    orderBy: { versionNumber: "desc" },
+  });
+  const provisions = currentPlan
+    ? await prisma.provisionItem.findMany({ where: { pupilId: id, planVersionId: currentPlan.id } })
+    : [];
+  const family = user.role === "PARENT" || user.role === "PUPIL";
+  const headerPlan = family ? currentPlan : plan;
+  const versions = await prisma.ehcpVersion.findMany({
+    where: { pupilId: id, ...(family ? { status: "CURRENT" as const } : {}) },
+    orderBy: { versionNumber: "desc" },
   });
   const gaps = await prisma.expectedSession.count({
     where: { pupilId: id, status: "NO_RECORD", endsAt: { lt: new Date() } },
   });
-  const ta = await prisma.user.findFirst({ where: { role: "TA", organisationId: pupil.tenantId } });
+  const isStaff = !family && !["LA_USER", "LA_ADMIN"].includes(user.role);
+  const leadsReview = ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN"].includes(user.role) && user.organisationId === pupil.tenantId;
+  let contributorOptions: ContributorOption[] = [];
+  if (leadsReview) {
+    const [parents, assigned] = await Promise.all([
+      prisma.parentPupilLink.findMany({ where: { pupilId: id }, include: { parentUser: true } }),
+      prisma.pupilAssignment.findMany({ where: { pupilId: id, active: true }, include: { user: true } }),
+    ]);
+    contributorOptions = [
+      ...parents.filter((l) => !l.parentUser.accessRevokedAt).map((l) => ({ userId: l.parentUserId, name: l.parentUser.name, kind: "PARENT" })),
+      ...assigned
+        .filter((a) => !a.user.accessRevokedAt)
+        .map((a) => ({ userId: a.userId, name: a.user.name, kind: a.user.organisationId === pupil.tenantId && !["HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER"].includes(a.user.role) ? "SCHOOL" : "PROFESSIONAL" })),
+    ];
+  }
+  const gapList = isStaff
+    ? await prisma.expectedSession.findMany({
+        where: { pupilId: id, status: "NO_RECORD", endsAt: { lt: new Date() } },
+        include: { provisionItem: { select: { itemRef: true } } },
+        orderBy: { startsAt: "desc" },
+        take: 20,
+      })
+    : [];
+  const outcomeRows = currentPlan ? await prisma.outcome.findMany({ where: { pupilId: id, planVersionId: currentPlan.id } }) : [];
+  const outcomeOptions = outcomeRows.map((o) => ({ id: o.id, itemRef: o.itemRef }));
+  const isSenco = user.role === "SENCO" && user.organisationId === pupil.tenantId;
+  const markers = currentPlan ? await itemMarkers(currentPlan.id, currentPlan.extractedJson) : { amended: {}, corrected: [] as string[] };
+  const markersFor = (ref: string | null) => (ref ? { amended: (markers.amended as Record<string, { at: string; reason: string }>)[ref] ?? null, corrected: markers.corrected.includes(ref) } : undefined);
+  const laAmends = Boolean(currentPlan) && (await mayAmendPlans(user));
+  const hiddenSections = await restrictedSectionsFor(user);
+  const planSections = ((currentPlan?.extractedJson as ExtractedPlan | null)?.sections ?? {}) as Record<string, string>;
+  const summary = await pupilSummary(id, currentPlan?.id ?? null, family);
+  const setupPrompts =
+    ["SENCO", "SCHOOL_ADMIN", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId
+      ? await deliverySetupPrompts(id)
+      : [];
+  const canBlock = ["SENCO", "DPO"].includes(user.role) && user.organisationId === pupil.tenantId;
   const showActions = canImportPlan(user.role) || user.role === "SENCO";
   const manageAccess = canManagePupils(user.role);
 
@@ -76,20 +146,46 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
           <span>{pupil.yearGroup || "Year unset"}</span>
           {pupil.tutorGroup && <span>· Class {pupil.tutorGroup}</span>}
           <span>·</span>
-          <span>Plan {plan ? `v${plan.versionNumber}` : "none"}</span>
-          {plan && <Badge tone="info">{plan.status}</Badge>}
+          <span>Plan {headerPlan ? `v${headerPlan.versionNumber}` : "none"}</span>
+          {headerPlan && <Badge tone="info">{headerPlan.status}</Badge>}
         </p>
       </div>
 
       <PupilIdentityCard pupil={pupil} />
+      <AboutMe pupilId={id} canEdit={user.role === "SENCO" && user.organisationId === pupil.tenantId} />
+
+      <PlanVersions
+        versions={versions.map((v) => ({
+          id: v.id,
+          versionNumber: v.versionNumber,
+          status: v.status,
+          issueDate: v.issueDate?.toISOString() ?? null,
+          effectiveDate: v.effectiveDate?.toISOString() ?? null,
+          reasonForChange: v.reasonForChange,
+          differsFromOriginal: v.differsFromOriginal,
+          hasOriginal: Boolean(v.originalFileKey),
+        }))}
+      />
+
+      <PlanSections sections={planSections} hidden={hiddenSections} />
 
       <PupilAccessPanel pupilId={id} canManage={manageAccess} />
+      {manageAccess && user.organisationId === pupil.tenantId && <DualRegistrationPanel pupilId={id} />}
+      <RightsPanel pupilId={id} canDecide={["SENCO", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId} />
+      {["SENCO", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId && (
+        <p className="text-sm">
+          <a className="underline" href={`/api/pupils/${id}/transfer`}>
+            Download the full record for a transfer
+          </a>{" "}
+          <span className="text-[var(--ink-muted)]">(a zip of everything held, to send securely to the next school or the LA)</span>
+        </p>
+      )}
+      {canBlock && <AccessBlocksPanel pupilId={id} />}
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="No-record gaps" value={gaps} tone={gaps ? "danger" : "ok"} />
-        <Stat label="Provisions" value={provisions.length} />
-        <Stat label="Layer model" value="2" hint="Plan read-only · school record separate" />
-      </div>
+      <DeliveryProgress summary={summary} />
+      <p className="text-xs text-[var(--ink-muted)]">
+        {provisions.length} provision item{provisions.length === 1 ? "" : "s"} on the plan in force{gaps ? `; ${gaps} past session${gaps === 1 ? "" : "s"} with no record` : ""}. The plan stays as issued; school records sit alongside it.
+      </p>
 
       <Card className="border-dashed border-amber-300/70 bg-amber-50/50 p-4 text-sm">
         <p className="text-xs font-semibold uppercase tracking-wide text-amber-900">School record — not part of the EHCP</p>
@@ -98,34 +194,103 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         </p>
       </Card>
 
-      <section>
-        <h2 className="mb-3 font-display text-lg font-semibold">Provision</h2>
-        <ul className="space-y-3">
-          {provisions.map((p) => (
-            <li key={p.id}>
-              <Card className="p-4 text-sm">
-                <p className="font-semibold">
-                  {p.itemRef} <span className="font-normal text-[var(--ink-muted)]">{p.wordingAsIssued}</span>
-                </p>
-                <p className="mt-1 text-[var(--ink-muted)]">{p.frequencyText}</p>
-              </Card>
-            </li>
-          ))}
-          {!provisions.length && (
-            <Card className="p-4 text-sm text-[var(--ink-muted)]">
-              No provision items yet — import and activate an EHCP for this pupil (next flow).
-            </Card>
-          )}
-        </ul>
-      </section>
+      {setupPrompts.length > 0 && (
+        <Card className="border-amber-300 bg-amber-50/60 p-4 text-sm">
+          <p className="font-semibold text-amber-950">Delivery set-up needs attention</p>
+          <ul className="mt-2 list-disc space-y-1 pl-5 text-amber-950/90">
+            {setupPrompts.map((p, i) => (
+              <li key={i}>{p.text}</li>
+            ))}
+          </ul>
+        </Card>
+      )}
+
+      {laAmends && (
+        <PlanAmendmentEditor
+          pupilId={id}
+          provisions={provisions.filter((p) => !p.isSchoolOnly).map((p) => ({ itemRef: p.itemRef, wording: p.wordingAsIssued, frequency: p.frequencyText, provider: p.providedByText }))}
+          outcomes={outcomeRows.map((o) => ({ itemRef: o.itemRef, wording: o.wording }))}
+        />
+      )}
+
+      <ProvisionSetup
+        pupilId={id}
+        canEdit={isSenco}
+        items={provisions.map((p) => ({
+          id: p.id,
+          itemRef: p.itemRef,
+          wording: p.wordingAsIssued,
+          frequencyText: p.frequencyText,
+          providedByText: p.providedByText,
+          isSchoolOnly: p.isSchoolOnly,
+          assigneeUserId: isStaff ? p.assigneeUserId : null,
+          schedule: (p.scheduleJson as SetupItem["schedule"]) ?? null,
+          asNeeded: p.recordingFrequency === "as_needed",
+          differs: family ? null : scheduleDiffersFromPlan(p),
+          markers: markersFor(p.itemRef),
+        }))}
+      />
+
+      <OutcomeMeasures
+        canEdit={isSenco}
+        outcomes={outcomeRows.map((o) => ({
+          id: o.id,
+          itemRef: o.itemRef,
+          wording: o.wording,
+          baseline: o.baseline,
+          target: o.target,
+          measureMethod: o.measureMethod,
+          evidenceRequired: o.evidenceRequired,
+          reviewDate: o.reviewDate?.toISOString() ?? null,
+          markers: markersFor(o.itemRef),
+        }))}
+      />
+
+      {isStaff && (
+        <GapsAndActions
+          pupilId={id}
+          gaps={gapList.map((g) => ({ id: g.id, startsAt: g.startsAt.toISOString(), provisionRef: g.provisionItem.itemRef }))}
+        />
+      )}
+
+      <EvidenceTimeline
+        pupilId={id}
+        provisions={provisions.map((p) => ({ id: p.id, itemRef: p.itemRef }))}
+        canObserve={isStaff}
+        isFamily={isParentPool(user.role)}
+        currentUserId={user.id}
+        canWithdrawAny={user.role === "SENCO" && user.organisationId === pupil.tenantId}
+        outcomes={outcomeOptions}
+      />
+
+      <ConcernsPanel
+        pupilId={id}
+        types={CONCERN_TYPES.filter((t) => mayRaise(user.role, t)).map((t) => ({ value: t, label: CONCERN_LABELS[t] }))}
+        canHandle={
+          ["LA_USER", "LA_ADMIN"].includes(user.role) ||
+          (["SENCO", "HEADTEACHER", "DPO"].includes(user.role) && user.organisationId === pupil.tenantId)
+        }
+        canEscalate={["SENCO", "HEADTEACHER", "DPO", "SCHOOL_ADMIN"].includes(user.role) && user.organisationId === pupil.tenantId}
+      />
+
+      <PupilVoicePanel pupilId={id} canAdd={user.role === "PUPIL" || (isStaff && user.organisationId === pupil.tenantId)} isPupil={user.role === "PUPIL"} />
+      {user.role !== "PUPIL" && <MediaPanel pupilId={id} canUpload={isStaff && user.organisationId === pupil.tenantId} />}
+
+      <ReviewsPanel pupilId={id} contributorOptions={contributorOptions} />
 
       {showActions && (
         <PupilActions
           pupilId={id}
-          planId={plan?.id}
-          provisions={provisions.map((p) => ({ id: p.id, itemRef: p.itemRef }))}
+          pendingPlan={
+            plan?.status === "AWAITING_ACTIVATION"
+              ? {
+                  id: plan.id,
+                  versionNumber: plan.versionNumber,
+                  extracted: (plan.extractedJson as ExtractedPlan | null) ?? null,
+                }
+              : null
+          }
           role={user.role}
-          taUserId={ta?.id}
         />
       )}
     </div>

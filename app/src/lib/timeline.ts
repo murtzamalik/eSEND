@@ -1,0 +1,187 @@
+import type { Role } from "@prisma/client";
+import { prisma } from "./db";
+import type { SessionUser } from "./auth";
+import { isParentPool } from "./rbac";
+import { reasonLabel } from "./delivery-reasons";
+import { canSeeConcern } from "./concerns";
+
+export const TIMELINE_TYPES = ["delivery", "observation", "rating", "comment", "report", "concern"] as const;
+export type TimelineType = (typeof TIMELINE_TYPES)[number];
+
+export type TimelineItem = {
+  id: string;
+  type: TimelineType;
+  at: Date;
+  authorId: string | null;
+  authorName: string | null;
+  authorRole: Role | null;
+  provisionItemId: string | null;
+  provisionRef: string | null;
+  outcomeId: string | null;
+  outcomeRef: string | null;
+  status: string | null;
+  audience: string | null;
+  summary: string;
+  lateEntry: boolean;
+  /** Pupil's school, used for concern visibility. */
+  tenantId?: string;
+};
+
+export type TimelineFilters = {
+  from?: Date;
+  to?: Date;
+  types?: TimelineType[];
+  provisionItemId?: string;
+  outcomeId?: string;
+  authorId?: string;
+};
+
+const PUBLISHED = new Set(["APPROVED", "AUTO_PUBLISHED"]);
+const SENIOR = new Set<Role>(["SENCO", "HEADTEACHER", "DPO"]);
+const LA = new Set<Role>(["LA_USER", "LA_ADMIN"]);
+
+/**
+ * Who may see which evidence on a pupil's timeline (caller must already have read access):
+ *  - families: published delivery, approved items addressed to parents, approved ratings, their own concerns;
+ *  - school admin (A7): delivery status and comments only, never narrative notes, observations or reports;
+ *  - LA: delivery status, approved ratings, and items addressed to the LA;
+ *  - other staff: everything except SENCo-only items, which only senior staff and the author see.
+ */
+export function canSeeItem(user: Pick<SessionUser, "id" | "role" | "organisationId">, item: TimelineItem): boolean {
+  const own = item.authorId === user.id;
+  if (item.type === "concern") {
+    return canSeeConcern(user, { raisedById: item.authorId ?? "", type: item.audience ?? "", tenantId: item.tenantId ?? "" });
+  }
+  if (isParentPool(user.role)) {
+    switch (item.type) {
+      case "delivery":
+        return PUBLISHED.has(item.status || "");
+      case "rating":
+        return item.status === "APPROVED";
+      case "observation":
+      case "comment":
+      case "report":
+        return own || (item.audience === "PARENT" && PUBLISHED.has(item.status || ""));
+    }
+  }
+  if (LA.has(user.role)) {
+    if (item.type === "delivery") return true;
+    if (item.type === "rating") return item.status === "APPROVED";
+    return item.audience === "LA" && (item.status === null || PUBLISHED.has(item.status));
+  }
+  if (user.role === "SCHOOL_ADMIN") {
+    return item.type === "delivery" || item.type === "comment";
+  }
+  if (item.audience === "SENCO_ONLY") return own || SENIOR.has(user.role);
+  return true;
+}
+
+/** Narrative fields a role must not read even when the item itself is visible. */
+function redact(user: Pick<SessionUser, "role">, item: TimelineItem): TimelineItem {
+  if (item.type === "delivery" && (user.role === "SCHOOL_ADMIN" || LA.has(user.role))) {
+    return { ...item, summary: item.summary.split(" — ")[0] };
+  }
+  return item;
+}
+
+export async function buildTimeline(
+  user: Pick<SessionUser, "id" | "role" | "organisationId">,
+  pupilId: string,
+  f: TimelineFilters = {}
+): Promise<TimelineItem[]> {
+  const want = (t: TimelineType) => !f.types?.length || f.types.includes(t);
+  const [deliveries, observations, outcomes, comments, reports, concerns, provisions] = await Promise.all([
+    want("delivery") ? prisma.deliveryRecord.findMany({ where: { pupilId } }) : [],
+    want("observation") ? prisma.observation.findMany({ where: { pupilId } }) : [],
+    prisma.outcome.findMany({ where: { pupilId } }),
+    want("comment") ? prisma.comment.findMany({ where: { pupilId } }) : [],
+    want("report") ? prisma.report.findMany({ where: { pupilId } }) : [],
+    want("concern") ? prisma.concern.findMany({ where: { pupilId } }) : [],
+    prisma.provisionItem.findMany({ where: { pupilId } }),
+  ]);
+  const ratings = want("rating") && outcomes.length
+    ? await prisma.outcomeRating.findMany({ where: { outcomeId: { in: outcomes.map((o) => o.id) } } })
+    : [];
+  const provRef = new Map(provisions.map((p) => [p.id, p.itemRef]));
+  const outRef = new Map(outcomes.map((o) => [o.id, o.itemRef]));
+
+  const items: TimelineItem[] = [];
+  const base = { provisionItemId: null, provisionRef: null, outcomeId: null, outcomeRef: null, lateEntry: false, authorName: null };
+  for (const d of deliveries) {
+    items.push({
+      ...base,
+      id: d.id,
+      type: "delivery",
+      at: d.occurredAt,
+      authorId: d.authorId,
+      authorRole: d.authorRole,
+      provisionItemId: d.provisionItemId,
+      provisionRef: provRef.get(d.provisionItemId) ?? null,
+      status: d.approvalStatus,
+      audience: d.audience,
+      summary: [d.status + (d.reason ? ` (${reasonLabel(d.reason)})` : ""), d.note].filter(Boolean).join(" — "),
+      lateEntry: d.lateEntry,
+    });
+  }
+  for (const o of observations) {
+    items.push({ ...base, id: o.id, type: "observation", at: o.createdAt, authorId: o.authorId, authorRole: o.authorRole, status: o.approvalStatus, audience: o.audience, summary: o.body });
+  }
+  for (const r of ratings) {
+    items.push({
+      ...base,
+      id: r.id,
+      type: "rating",
+      at: r.createdAt,
+      authorId: r.proposedById,
+      authorRole: null,
+      outcomeId: r.outcomeId,
+      outcomeRef: outRef.get(r.outcomeId) ?? null,
+      status: r.status,
+      audience: null,
+      summary: `Rating: ${r.rating} (evidence: ${r.evidenceRef})`,
+    });
+  }
+  for (const c of comments) {
+    items.push({ ...base, id: c.id, type: "comment", at: c.createdAt, authorId: c.authorId, authorRole: c.authorRole, status: c.withdrawnAt ? "WITHDRAWN" : c.approvalStatus, audience: c.audience, summary: c.body });
+  }
+  for (const r of reports) {
+    items.push({ ...base, id: r.id, type: "report", at: r.periodEnd, authorId: r.authorId, authorRole: r.authorRole, status: null, audience: r.audience, summary: `${r.frequency} report: ${r.body.slice(0, 300)}`, lateEntry: r.lateEntry });
+  }
+  for (const c of concerns) {
+    // For concerns, `audience` carries the concern type (used for visibility).
+    items.push({ ...base, id: c.id, type: "concern", at: c.createdAt, authorId: c.raisedById, authorRole: null, status: c.status, audience: c.type, summary: `${c.type}: ${c.body}`, tenantId: c.tenantId });
+  }
+
+  const filtered = items
+    .filter((i) => (!f.from || i.at >= f.from) && (!f.to || i.at <= f.to))
+    .filter((i) => !f.provisionItemId || i.provisionItemId === f.provisionItemId)
+    .filter((i) => !f.outcomeId || i.outcomeId === f.outcomeId)
+    .filter((i) => !f.authorId || i.authorId === f.authorId)
+    .filter((i) => canSeeItem(user, i))
+    .map((i) => redact(user, i))
+    .sort((a, b) => b.at.getTime() - a.at.getTime());
+
+  const authorIds = [...new Set(filtered.map((i) => i.authorId).filter(Boolean))] as string[];
+  const authors = authorIds.length
+    ? await prisma.user.findMany({ where: { id: { in: authorIds } }, select: { id: true, name: true, role: true } })
+    : [];
+  const byId = new Map(authors.map((a) => [a.id, a]));
+  return filtered.map((i) => {
+    const a = i.authorId ? byId.get(i.authorId) : undefined;
+    return { ...i, authorName: a?.name ?? null, authorRole: i.authorRole ?? a?.role ?? null };
+  });
+}
+
+/** CSV with spreadsheet formula injection neutralised. */
+export function timelineCsv(items: TimelineItem[]): string {
+  const cell = (v: unknown) => {
+    let s = v == null ? "" : v instanceof Date ? v.toISOString() : String(v);
+    if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+    return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const header = ["date", "type", "provision", "outcome", "author", "role", "status", "audience", "late", "summary"];
+  const rows = items.map((i) =>
+    [i.at, i.type, i.provisionRef, i.outcomeRef, i.authorName, i.authorRole, i.status, i.audience, i.lateEntry ? "yes" : "", i.summary].map(cell).join(",")
+  );
+  return [header.join(","), ...rows].join("\r\n") + "\r\n";
+}

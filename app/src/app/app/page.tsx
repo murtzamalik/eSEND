@@ -4,8 +4,10 @@ import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { homeForRole } from "@/lib/nav";
 import { canManagePupils, isParentPool } from "@/lib/rbac";
+import { blockedPupilIds, dualPupilIds, listableTenantIds, listsWholeSchool } from "@/lib/authz";
 import { displayName } from "@/lib/pupils";
 import { PupilListMeta } from "@/components/pupils/PupilIdentity";
+import { TenantAdmin } from "@/components/admin/TenantAdmin";
 import { Badge, Card, EmptyState, Stat } from "@/components/ui/primitives";
 
 export default async function AppHome() {
@@ -22,28 +24,35 @@ export default async function AppHome() {
           Platform operators do not access pupil PHI from this console. Use tenant provisioning and
           support tools only. Pupil records stay in school / LA workspaces.
         </Card>
+        <TenantAdmin />
       </div>
     );
   }
 
-  const tenantFilter = user.organisationId
-    ? { tenantId: user.organisationId, status: "ACTIVE" as const }
-    : { status: "ACTIVE" as const };
+  // Only pupils at the caller's own school (or, for LA users, schools in their LA). Never "all".
+  const tenantIds = await listableTenantIds(user);
+  const tenantFilter = { tenantId: { in: tenantIds }, status: "ACTIVE" as const };
 
   let pupils;
-  if (user.role === "TA" || user.role === "TEACHER") {
+  if (!listsWholeSchool(user.role)) {
     const assigns = await prisma.pupilAssignment.findMany({
       where: { userId: user.id, active: true, pupil: { status: "ACTIVE" } },
       include: { pupil: true },
       take: 100,
     });
-    pupils = assigns.map((a) => a.pupil).sort((a, b) => a.legalName.localeCompare(b.legalName));
+    const blocked = new Set(await blockedPupilIds(user.id));
+    pupils = assigns.map((a) => a.pupil).filter((p) => !blocked.has(p.id)).sort((a, b) => a.legalName.localeCompare(b.legalName));
   } else {
-    pupils = await prisma.pupil.findMany({
-      where: tenantFilter,
-      take: 200,
-      orderBy: { legalName: "asc" },
-    });
+    const blocked = await blockedPupilIds(user.id);
+    const dualIds = (await dualPupilIds(user)).filter((id) => !blocked.includes(id));
+    pupils = [
+      ...(await prisma.pupil.findMany({
+        where: { ...tenantFilter, id: { notIn: blocked } },
+        take: 200,
+        orderBy: { legalName: "asc" },
+      })),
+      ...(dualIds.length ? await prisma.pupil.findMany({ where: { id: { in: dualIds }, status: "ACTIVE" } }) : []),
+    ];
   }
 
   const showApprovalStat = user.role === "SENCO" || user.role === "HEADTEACHER";
@@ -51,17 +60,14 @@ export default async function AppHome() {
   const [pendingApprovals, gapsToday, ehcpCount] = await Promise.all([
     showApprovalStat
       ? prisma.deliveryRecord.count({
-          where: {
-            approvalStatus: "SUBMITTED",
-            ...(user.organisationId ? { tenantId: user.organisationId } : {}),
-          },
+          where: { approvalStatus: "SUBMITTED", tenantId: { in: tenantIds } },
         })
       : Promise.resolve(0),
     prisma.expectedSession.count({
       where: {
         status: "NO_RECORD",
         endsAt: { lt: new Date() },
-        ...(user.organisationId ? { pupil: { tenantId: user.organisationId } } : {}),
+        tenantId: { in: tenantIds },
       },
     }),
     prisma.pupil.count({

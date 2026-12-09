@@ -1,6 +1,6 @@
 import { prisma } from "./db";
 import { writeAudit } from "./audit";
-import { hashPassword } from "./crypto";
+import { createPasswordSetToken, unusablePasswordHash } from "./invites";
 import type { Role, Pupil, PupilStatus, User } from "@prisma/client";
 
 export const PUPIL_EXCEL_HEADERS = [
@@ -37,6 +37,9 @@ export type PupilInput = {
 };
 
 export type PupilRowError = { row: number; field: string; message: string };
+
+/** A set-password link for a parent account that has not been activated yet. */
+export type ParentInvite = { email: string; url: string };
 
 const SEN_STATUSES = new Set(["NONE", "SEN_SUPPORT", "EHCP", ""]);
 const SEX_VALUES = new Set(["M", "F", "U", "X", ""]);
@@ -224,6 +227,7 @@ export async function linkParentsByEmail(params: {
 }) {
   const emails = [...new Set(params.parentEmails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
   const linked: User[] = [];
+  const invites: ParentInvite[] = [];
 
   if (params.replace) {
     await prisma.parentPupilLink.deleteMany({ where: { pupilId: params.pupilId } });
@@ -247,11 +251,17 @@ export async function linkParentsByEmail(params: {
           name,
           role: "PARENT",
           organisationId: params.tenantId,
-          passwordHash: await hashPassword("Password123!"),
+          // No shared default password: the parent sets their own via a one-time invite link.
+          passwordHash: await unusablePasswordHash(),
+          passwordSetRequired: true,
           mfaEnabled: false,
           identityPool: "parent_external",
         },
       });
+    }
+    if (user.passwordSetRequired) {
+      const invite = await createPasswordSetToken({ userId: user.id, createdById: params.actorId });
+      invites.push({ email, url: invite.url });
     }
 
     const existingLink = await prisma.parentPupilLink.findFirst({
@@ -276,10 +286,10 @@ export async function linkParentsByEmail(params: {
     action: "PUPIL_PARENTS_LINKED",
     entityType: "Pupil",
     entityId: params.pupilId,
-    after: { emails },
+    after: { emails, invitesIssued: invites.map((i) => i.email) },
   });
 
-  return linked;
+  return { linked, invites };
 }
 
 export async function unlinkParent(params: {
@@ -358,14 +368,15 @@ export async function createPupil(params: {
   }
 
   // Parents ONLY when explicitly provided — never auto-link demo parent to every child
+  let parentInvites: ParentInvite[] = [];
   if (params.parentEmails?.length) {
-    await linkParentsByEmail({
+    ({ invites: parentInvites } = await linkParentsByEmail({
       pupilId: pupil.id,
       tenantId: params.tenantId,
       parentEmails: params.parentEmails,
       actorId: params.actorId,
       actorRole: params.actorRole,
-    });
+    }));
   }
 
   await writeAudit({
@@ -384,7 +395,7 @@ export async function createPupil(params: {
     },
   });
 
-  return pupil;
+  return Object.assign(pupil, { parentInvites });
 }
 
 export async function resolveStaffEmails(
@@ -467,10 +478,10 @@ export async function bulkCreatePupils(params: {
   }
 
   if (errors.length) {
-    return { ok: false as const, errors, created: [] as Pupil[] };
+    return { ok: false as const, errors, created: [] as Array<Pupil & { parentInvites: ParentInvite[] }> };
   }
 
-  const created: Pupil[] = [];
+  const created: Array<Pupil & { parentInvites: ParentInvite[] }> = [];
   for (const p of prepared) {
     const { userIds } = await resolveStaffEmails(params.tenantId, p.assigneeEmails);
     const pupil = await createPupil({

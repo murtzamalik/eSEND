@@ -1,23 +1,19 @@
 import { NextResponse } from "next/server";
-import * as XLSX from "xlsx";
 import { getSessionUser } from "@/lib/auth";
 import { canManagePupils } from "@/lib/rbac";
 import { bulkCreatePupils, PUPIL_EXCEL_HEADERS, validatePupilInput } from "@/lib/pupils";
+import { readSpreadsheet, rowsToObjects, SpreadsheetError, type Cell } from "@/lib/spreadsheet";
 
-function sheetToRows(buf: Buffer): Record<string, unknown>[] {
-  const wb = XLSX.read(buf, { type: "buffer", cellDates: true });
-  const sheetName = wb.SheetNames.find((n) => n.toLowerCase() === "pupils") || wb.SheetNames[0];
-  if (!sheetName) return [];
-  const sheet = wb.Sheets[sheetName];
-  const json = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet, { defval: "" });
-  return json
+async function sheetToRows(filename: string, buf: Buffer): Promise<Record<string, unknown>[]> {
+  const objects = rowsToObjects(await readSpreadsheet(filename, buf, "pupils"));
+  return objects
     .map((row) => {
       const out: Record<string, unknown> = {};
       for (const h of PUPIL_EXCEL_HEADERS) {
-        const key = Object.keys(row).find((k) => k.trim().toLowerCase() === h.toLowerCase()) || h;
-        let v = row[key];
+        const key = Object.keys(row).find((k) => k.trim().toLowerCase() === h.toLowerCase());
+        let v: Cell | undefined = key ? row[key] : undefined;
         if (v instanceof Date) v = v.toISOString().slice(0, 10);
-        out[h] = v;
+        out[h] = v ?? "";
       }
       return out;
     })
@@ -42,19 +38,14 @@ export async function POST(req: Request) {
   const file = form.get("file") as File | null;
   if (!file) return NextResponse.json({ error: "FILE_REQUIRED" }, { status: 400 });
 
-  const name = file.name.toLowerCase();
-  if (!name.endsWith(".xlsx") && !name.endsWith(".xls") && !name.endsWith(".csv")) {
-    return NextResponse.json(
-      { error: "UNSUPPORTED_FILE", message: "Upload .xlsx, .xls or .csv" },
-      { status: 400 }
-    );
-  }
-
   const bytes = Buffer.from(await file.arrayBuffer());
   let rows: Record<string, unknown>[] = [];
   try {
-    rows = sheetToRows(bytes);
-  } catch {
+    rows = await sheetToRows(file.name, bytes);
+  } catch (e) {
+    if (e instanceof SpreadsheetError) {
+      return NextResponse.json({ error: e.code, message: e.message }, { status: 400 });
+    }
     return NextResponse.json({ error: "PARSE_FAILED", message: "Could not read spreadsheet" }, { status: 400 });
   }
 

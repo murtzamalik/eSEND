@@ -2,16 +2,19 @@ import { prisma } from "./db";
 import { writeAudit } from "./audit";
 import type { Role } from "@prisma/client";
 import { addDays } from "date-fns";
+import { getSettings } from "./settings";
+import type { ConcernType } from "./concerns";
 
 export async function raiseConcern(params: {
   pupilId: string;
   tenantId: string;
   raisedById: string;
-  type: "CONCERN" | "DISPUTE" | "DISAGREEMENT" | "SAFEGUARDING_ROUTE";
+  type: ConcernType;
   body: string;
   targetType?: string;
   targetId?: string;
 }) {
+  const settings = await getSettings(params.tenantId);
   const concern = await prisma.concern.create({
     data: {
       pupilId: params.pupilId,
@@ -21,8 +24,8 @@ export async function raiseConcern(params: {
       body: params.body,
       targetType: params.targetType,
       targetId: params.targetId,
-      ackDueAt: addDays(new Date(), 2),
-      respondDueAt: addDays(new Date(), 10),
+      ackDueAt: addDays(new Date(), settings.concernAckDays),
+      respondDueAt: addDays(new Date(), settings.concernRespondDays),
       status: "RAISED",
     },
   });

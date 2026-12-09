@@ -1,0 +1,59 @@
+import type { Prisma } from "@prisma/client";
+import { prisma } from "./db";
+
+/**
+ * School settings with their allowed ranges. Review and concern timescales are placeholders until the
+ * stakeholder confirms them (Q11, Q13); the school can change them here meanwhile.
+ */
+export const SETTINGS = {
+  reportMaxWords: { label: "Longest report (words)", min: 200, max: 20000, default: 5000, group: "Reports" },
+  adhocFreeSenco: { label: "Extra reports a SENCo can write per pupil per day without a reason", min: 0, max: 50, default: 10, group: "Reports" },
+  adhocCeilingSenco: { label: "Most extra reports a SENCo can write per pupil per day", min: 1, max: 100, default: 20, group: "Reports" },
+  adhocFreeSocialWorker: { label: "Extra reports a social worker can write per pupil per day without a reason", min: 0, max: 50, default: 5, group: "Reports" },
+  adhocCeilingSocialWorker: { label: "Most extra reports a social worker can write per pupil per day", min: 1, max: 100, default: 10, group: "Reports" },
+  concernAckDays: { label: "Days to acknowledge a concern", min: 1, max: 30, default: 2, group: "Concerns" },
+  concernRespondDays: { label: "Days to respond to a concern", min: 1, max: 90, default: 10, group: "Concerns" },
+  reviewCirculateWeeksBefore: { label: "Weeks before the review meeting to circulate the pack", min: 0, max: 8, default: 2, group: "Annual reviews" },
+  reviewSchoolReportWeeksAfter: { label: "Weeks after the meeting for the school's report to the LA", min: 0, max: 8, default: 2, group: "Annual reviews" },
+  reviewLaDecisionWeeksAfter: { label: "Weeks after the meeting for the LA decision", min: 0, max: 12, default: 4, group: "Annual reviews" },
+} as const;
+export type SettingKey = keyof typeof SETTINGS;
+export type Settings = Record<SettingKey, number>;
+
+export const DEFAULTS = Object.fromEntries(Object.entries(SETTINGS).map(([k, v]) => [k, v.default])) as Settings;
+
+export async function getSettings(tenantId: string | null | undefined): Promise<Settings> {
+  if (!tenantId) return { ...DEFAULTS };
+  const row = await prisma.schoolSetting.findUnique({ where: { tenantId } });
+  const saved = (row?.json ?? {}) as Partial<Settings>;
+  return { ...DEFAULTS, ...saved };
+}
+
+/** Validate a partial update; unknown keys and out-of-range values are errors, not silently dropped. */
+export function validateSettings(input: unknown): { values: Partial<Settings>; errors: string[] } {
+  const values: Partial<Settings> = {};
+  const errors: string[] = [];
+  if (!input || typeof input !== "object") return { values, errors: ["Nothing to save"] };
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    const spec = SETTINGS[k as SettingKey];
+    if (!spec) {
+      errors.push(`Unknown setting ${k}`);
+      continue;
+    }
+    const n = typeof v === "number" ? v : Number(v);
+    if (!Number.isInteger(n) || n < spec.min || n > spec.max) errors.push(`${spec.label} must be a whole number from ${spec.min} to ${spec.max}`);
+    else values[k as SettingKey] = n;
+  }
+  const merged = { ...DEFAULTS, ...values };
+  if (merged.adhocFreeSenco > merged.adhocCeilingSenco) errors.push("A SENCo's reports without a reason cannot exceed their maximum");
+  if (merged.adhocFreeSocialWorker > merged.adhocCeilingSocialWorker) errors.push("A social worker's reports without a reason cannot exceed their maximum");
+  if (merged.concernAckDays > merged.concernRespondDays) errors.push("Acknowledging a concern cannot take longer than responding to it");
+  return { values, errors };
+}
+
+export async function saveSettings(tenantId: string, values: Partial<Settings>, actorId: string) {
+  const current = await getSettings(tenantId);
+  const json = { ...current, ...values } as unknown as Prisma.InputJsonValue;
+  await prisma.schoolSetting.upsert({ where: { tenantId }, create: { tenantId, json, updatedById: actorId }, update: { json, updatedById: actorId } });
+  return { before: current, after: json };
+}

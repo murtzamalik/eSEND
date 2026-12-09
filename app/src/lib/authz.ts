@@ -1,0 +1,312 @@
+import { NextResponse } from "next/server";
+import type { Pupil, Role } from "@prisma/client";
+import { prisma } from "./db";
+import type { SessionUser } from "./auth";
+import { canAmendPlan, canImportPlan, isParentPool } from "./rbac";
+
+/**
+ * Per-school (tenant) authorization. Every route that touches pupil data resolves the pupil
+ * the request is really about (from the record id, never from the caller's own organisation)
+ * and checks the caller against THAT pupil's home school.
+ *
+ * Access modes, from weakest to strongest:
+ *  - "read":   may view the pupil (linked parent, LA of the home school, assigned/lead staff,
+ *              dual-registration school).
+ *  - "record": may add school-record entries (delivery, observations, ratings, reports).
+ *              Staff only: never parents, never LA.
+ *  - "home":   a school leader (SENCo, head, school admin, DPO) at the pupil's HOME school.
+ *              Needed for approvals, access management, SAR export, review packs.
+ *  - "plan":   may import/activate/amend the official EHCP (Layer 1): the LA that the home school
+ *              belongs to, or the SENCo / school admin of the home school.
+ */
+export type AccessMode = "read" | "record" | "home" | "plan";
+
+export const HOME_LEAD_ROLES: Role[] = ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN", "DPO"];
+const PLAN_SCHOOL_ROLES: Role[] = ["SENCO", "SCHOOL_ADMIN"];
+
+export class AuthzError extends Error {
+  constructor(
+    public code: string,
+    public status: number = 403
+  ) {
+    super(code);
+  }
+}
+
+const forbidden = (code = "FORBIDDEN") => new AuthzError(code, 403);
+const notFound = () => new AuthzError("NOT_FOUND", 404);
+
+/** Turn an AuthzError into a JSON response; rethrow anything else. */
+export function authzErrorResponse(e: unknown) {
+  if (e instanceof AuthzError) {
+    return NextResponse.json({ error: e.code }, { status: e.status });
+  }
+  throw e;
+}
+
+/** Run a route body and convert authorization failures into 401/403/404 JSON. */
+export async function withAuthz(fn: () => Promise<Response>): Promise<Response> {
+  try {
+    return await fn();
+  } catch (e) {
+    return authzErrorResponse(e);
+  }
+}
+
+function isLaRole(role: Role) {
+  return canAmendPlan(role);
+}
+
+/** True when `user` is in the LA that the pupil's home school belongs to. */
+async function inPupilsLa(user: SessionUser, pupil: Pupil) {
+  if (!isLaRole(user.role) || !user.organisationId) return false;
+  const school = await prisma.organisation.findUnique({ where: { id: pupil.tenantId } });
+  return Boolean(school?.laId && school.laId === user.organisationId);
+}
+
+export async function requirePupilAccess(
+  user: SessionUser,
+  pupilId: string,
+  mode: AccessMode = "read"
+): Promise<Pupil> {
+  if (!pupilId || typeof pupilId !== "string") throw notFound();
+  if (user.role === "SYSTEM_ADMIN") throw forbidden("SYSADMIN_NO_PUPIL");
+
+  const pupil = await prisma.pupil.findUnique({ where: { id: pupilId } });
+  if (!pupil) throw notFound();
+
+  const blocked = await prisma.accessBlock.findFirst({ where: { pupilId, blockedUserId: user.id } });
+  // Same answer as any other refusal, so a blocked adult cannot tell a block exists (A4).
+  if (blocked) throw forbidden();
+
+  const home = Boolean(user.organisationId) && user.organisationId === pupil.tenantId;
+
+  // Families: read only, and only for linked children.
+  if (isParentPool(user.role)) {
+    if (mode !== "read") throw forbidden();
+    const link = await prisma.parentPupilLink.findFirst({ where: { pupilId, parentUserId: user.id } });
+    if (!link) throw forbidden();
+    return pupil;
+  }
+
+  // Local authority: only pupils at schools in its own area; may read and work on the plan.
+  if (isLaRole(user.role)) {
+    if (mode !== "read" && mode !== "plan") throw forbidden();
+    if (!(await inPupilsLa(user, pupil))) throw forbidden();
+    return pupil;
+  }
+
+  if (mode === "plan") {
+    if (!canImportPlan(user.role) || !PLAN_SCHOOL_ROLES.includes(user.role) || !home) throw forbidden();
+    return pupil;
+  }
+
+  if (mode === "home") {
+    if (!home || !HOME_LEAD_ROLES.includes(user.role)) throw forbidden();
+    return pupil;
+  }
+
+  // "read" / "record" for school and partner staff.
+  if (home && HOME_LEAD_ROLES.includes(user.role)) return pupil;
+
+  const assignment = await prisma.pupilAssignment.findFirst({
+    where: { pupilId, userId: user.id, active: true },
+  });
+  if (assignment) return pupil;
+
+  // Dual registration (A10): leaders at the other registered school may read; they may also record
+  // only if the home school allowed it. Plan work and home-school decisions stay with the home school.
+  if (!home && user.organisationId && HOME_LEAD_ROLES.includes(user.role)) {
+    const dual = await prisma.dualRegistration.findFirst({
+      where: { pupilId, otherTenantId: user.organisationId, endedAt: null },
+    });
+    if (dual && (mode === "read" || (mode === "record" && dual.secondSchoolMay === "RECORD"))) return pupil;
+  }
+
+  throw forbidden();
+}
+
+function asId(v: unknown) {
+  return typeof v === "string" && v ? v : "";
+}
+
+export async function requirePlanAccess(user: SessionUser, planId: string, mode: AccessMode) {
+  const plan = await prisma.ehcpVersion.findUnique({ where: { id: asId(planId) } });
+  if (!plan) throw notFound();
+  const pupil = await requirePupilAccess(user, plan.pupilId, mode);
+  if (plan.tenantId !== pupil.tenantId) throw forbidden("TENANT_MISMATCH");
+  return { plan, pupil };
+}
+
+export async function requireProvisionAccess(user: SessionUser, provisionId: string, mode: AccessMode) {
+  const provision = await prisma.provisionItem.findUnique({ where: { id: asId(provisionId) } });
+  if (!provision) throw notFound();
+  const pupil = await requirePupilAccess(user, provision.pupilId, mode);
+  if (provision.tenantId !== pupil.tenantId) throw forbidden("TENANT_MISMATCH");
+  return { provision, pupil };
+}
+
+export async function requireOutcomeAccess(user: SessionUser, outcomeId: string, mode: AccessMode) {
+  const outcome = await prisma.outcome.findUnique({ where: { id: asId(outcomeId) } });
+  if (!outcome) throw notFound();
+  const pupil = await requirePupilAccess(user, outcome.pupilId, mode);
+  if (outcome.tenantId !== pupil.tenantId) throw forbidden("TENANT_MISMATCH");
+  return { outcome, pupil };
+}
+
+export async function requireDeliveryRecordAccess(user: SessionUser, recordId: string, mode: AccessMode) {
+  const record = await prisma.deliveryRecord.findUnique({ where: { id: asId(recordId) } });
+  if (!record) throw notFound();
+  const pupil = await requirePupilAccess(user, record.pupilId, mode);
+  return { record, pupil };
+}
+
+export async function requireConcernAccess(user: SessionUser, concernId: string, mode: AccessMode) {
+  const concern = await prisma.concern.findUnique({ where: { id: asId(concernId) } });
+  if (!concern) throw notFound();
+  const pupil = await requirePupilAccess(user, concern.pupilId, mode);
+  return { concern, pupil };
+}
+
+export async function requireReportAccess(user: SessionUser, reportId: string, mode: AccessMode) {
+  const report = await prisma.report.findUnique({ where: { id: asId(reportId) } });
+  if (!report) throw notFound();
+  const pupil = await requirePupilAccess(user, report.pupilId, mode);
+  return { report, pupil };
+}
+
+export async function requireReviewPackAccess(user: SessionUser, packId: string, mode: AccessMode) {
+  const pack = await prisma.reviewPack.findUnique({ where: { id: asId(packId) } });
+  if (!pack) throw notFound();
+  const pupil = await requirePupilAccess(user, pack.pupilId, mode);
+  return { pack, pupil };
+}
+
+/** Staff user ids that may be assigned work for a pupil: active staff of the pupil's home school. */
+export async function requireSchoolStaff(userId: string, tenantId: string) {
+  const staff = await prisma.user.findUnique({ where: { id: asId(userId) } });
+  if (
+    !staff ||
+    staff.organisationId !== tenantId ||
+    staff.accessRevokedAt ||
+    !["SENCO", "TA", "TEACHER", "SCHOOL_ADMIN", "HEADTEACHER"].includes(staff.role)
+  ) {
+    throw new AuthzError("INVALID_ASSIGNEE", 400);
+  }
+  return staff;
+}
+
+/** Outside professionals who deliver provision for a service (health, social care, other providers). */
+export const PROFESSIONAL_ROLES: Role[] = ["HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER"];
+
+/**
+ * Someone a SENCo may make responsible for a provision item (C2): staff of the pupil's school, or an
+ * outside professional, who is then assigned to the pupil so they can record it (D6).
+ */
+export async function requireAssignee(userId: string, pupil: Pupil) {
+  const person = await prisma.user.findUnique({ where: { id: asId(userId) } });
+  if (!person || person.accessRevokedAt) throw new AuthzError("INVALID_ASSIGNEE", 400);
+  if (PROFESSIONAL_ROLES.includes(person.role)) {
+    // Only professionals already linked to this school: invited by it, or assigned to one of its pupils.
+    if (person.organisationId !== pupil.tenantId) {
+      const assigned = await prisma.pupilAssignment.findMany({ where: { userId: person.id, active: true } });
+      const linked = assigned.length
+        ? await prisma.pupil.findFirst({ where: { id: { in: assigned.map((a) => a.pupilId) }, tenantId: pupil.tenantId } })
+        : null;
+      if (!linked) throw new AuthzError("INVALID_ASSIGNEE", 400);
+    }
+    await prisma.pupilAssignment.upsert({
+      where: { pupilId_userId: { pupilId: pupil.id, userId: person.id } },
+      create: { pupilId: pupil.id, userId: person.id, active: true },
+      update: { active: true },
+    });
+    return person;
+  }
+  return requireSchoolStaff(person.id, pupil.tenantId);
+}
+
+const SENIOR_SCHOOL_ROLES: Role[] = ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN", "DPO"];
+const USER_ADMIN_ROLES: Role[] = ["SCHOOL_ADMIN", "SENCO", "LA_ADMIN", "SYSTEM_ADMIN"];
+
+/**
+ * Who may revoke a user's access:
+ *  - system admin: anyone except themselves;
+ *  - LA admin: users in their own LA organisation;
+ *  - school admin / SENCo: staff of their own school (not system/LA accounts), and parents
+ *    linked to a pupil at their school.
+ */
+export async function requireCanAdministerUser(actor: SessionUser, targetUserId: string) {
+  if (!USER_ADMIN_ROLES.includes(actor.role)) throw forbidden();
+  const target = await prisma.user.findUnique({ where: { id: asId(targetUserId) } });
+  if (!target) throw notFound();
+  if (target.id === actor.id) throw forbidden("CANNOT_REVOKE_SELF");
+  if (actor.role === "SYSTEM_ADMIN") return target;
+  if (target.role === "SYSTEM_ADMIN") throw forbidden();
+  if (!actor.organisationId) throw forbidden();
+
+  if (actor.role === "LA_ADMIN") {
+    if (target.organisationId !== actor.organisationId) throw forbidden();
+    return target;
+  }
+
+  // School roles
+  if (isLaRole(target.role)) throw forbidden();
+  if (isParentPool(target.role)) {
+    const links = await prisma.parentPupilLink.findMany({ where: { parentUserId: target.id } });
+    const pupilIds = links.map((l) => l.pupilId);
+    const ownPupil = pupilIds.length
+      ? await prisma.pupil.findFirst({ where: { id: { in: pupilIds }, tenantId: actor.organisationId } })
+      : null;
+    if (!ownPupil) throw forbidden();
+    return target;
+  }
+  if (target.organisationId !== actor.organisationId) throw forbidden();
+  // Senior school accounts are managed only by the headteacher or school admin, matching who may invite them.
+  if (SENIOR_SCHOOL_ROLES.includes(target.role) && actor.role !== "HEADTEACHER" && actor.role !== "SCHOOL_ADMIN") {
+    throw forbidden();
+  }
+  return target;
+}
+
+/** Tenant ids whose pupils a user may list (their school, or the schools in their LA). */
+/** Pupils this user has been blocked from (A4), to leave out of every list. */
+export async function blockedPupilIds(userId: string): Promise<string[]> {
+  const rows = await prisma.accessBlock.findMany({ where: { blockedUserId: userId }, select: { pupilId: true } });
+  return rows.map((r) => r.pupilId);
+}
+
+/** Roles that browse their whole school's (or LA's) pupil list; everyone else sees assigned pupils only (A2). */
+export function listsWholeSchool(role: Role) {
+  return HOME_LEAD_ROLES.includes(role) || isLaRole(role);
+}
+
+/** A10: pupils dual-registered at the caller's school, for its leaders' pupil list. */
+export async function dualPupilIds(user: SessionUser): Promise<string[]> {
+  if (!user.organisationId || isLaRole(user.role) || !HOME_LEAD_ROLES.includes(user.role)) return [];
+  const rows = await prisma.dualRegistration.findMany({ where: { otherTenantId: user.organisationId, endedAt: null } });
+  return rows.map((r) => r.pupilId);
+}
+
+/** A8: a family member may comment, raise concerns or contribute only with FULL access for this pupil. */
+export async function requireFamilyWrite(user: SessionUser, pupilId: string) {
+  if (!isParentPool(user.role)) return;
+  const link = await prisma.parentPupilLink.findFirst({ where: { pupilId, parentUserId: user.id } });
+  if (!link || (link.access ?? "FULL") !== "FULL") throw forbidden("VIEW_ONLY");
+}
+
+/** J6: an LA user may amend plans only while their LA admin has not withdrawn the permission. */
+export async function mayAmendPlans(user: SessionUser) {
+  if (!canAmendPlan(user.role)) return false;
+  const row = await prisma.user.findUnique({ where: { id: user.id }, select: { planAmendAllowed: true } });
+  return row?.planAmendAllowed !== false;
+}
+
+export async function listableTenantIds(user: SessionUser): Promise<string[]> {
+  if (!user.organisationId || user.role === "SYSTEM_ADMIN") return [];
+  if (!listsWholeSchool(user.role)) return [];
+  if (isLaRole(user.role)) {
+    const schools = await prisma.organisation.findMany({ where: { laId: user.organisationId } });
+    return schools.map((s) => s.id);
+  }
+  return [user.organisationId];
+}

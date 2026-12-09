@@ -1,6 +1,12 @@
 import type { Role } from "@prisma/client";
 import { canApprove, canManagePupils, isParentPool } from "./rbac";
 
+/** Roles that record INSET days, trips and closures (C4). */
+export const CALENDAR_ROLES: string[] = ["SCHOOL_ADMIN", "SENCO", "HEADTEACHER"];
+
+/** Roles that see the school's escalations (F3). */
+export const OVERSIGHT_ROLES: string[] = ["HEADTEACHER", "SENCO"];
+
 export type NavItem = {
   href: string;
   label: string;
@@ -17,6 +23,7 @@ export function navForRole(role: Role | string | undefined | null): NavItem[] {
         label: "Family",
         match: (p) => p.startsWith("/app/parent"),
       },
+      { href: "/app/alerts", label: "Alerts", match: (p) => p.startsWith("/app/alerts") },
     ];
   }
   if (role === "SYSTEM_ADMIN") {
@@ -32,7 +39,7 @@ export function navForRole(role: Role | string | undefined | null): NavItem[] {
   const items: NavItem[] = [];
 
   if (
-    ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN", "TA", "TEACHER", "LA_USER", "LA_ADMIN", "DPO"].includes(
+    ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN", "TA", "TEACHER", "LA_USER", "LA_ADMIN", "DPO", "HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER"].includes(
       role
     )
   ) {
@@ -43,7 +50,7 @@ export function navForRole(role: Role | string | undefined | null): NavItem[] {
     });
   }
 
-  if (["SENCO", "TA", "TEACHER"].includes(role)) {
+  if (["SENCO", "TA", "TEACHER", "HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER"].includes(role)) {
     items.push({
       href: "/app/my-day",
       label: "My Day",
@@ -59,6 +66,30 @@ export function navForRole(role: Role | string | undefined | null): NavItem[] {
     });
   }
 
+  if (canManagePupils(role as Role)) {
+    items.push({
+      href: "/app/staff",
+      label: "Staff",
+      match: (p) => p.startsWith("/app/staff"),
+    });
+  }
+
+  if (OVERSIGHT_ROLES.includes(role)) {
+    items.push({
+      href: "/app/oversight",
+      label: "Escalations",
+      match: (p) => p.startsWith("/app/oversight"),
+    });
+  }
+
+  if (CALENDAR_ROLES.includes(role)) {
+    items.push({
+      href: "/app/calendar",
+      label: "Calendar",
+      match: (p) => p.startsWith("/app/calendar"),
+    });
+  }
+
   if (["SENCO", "SCHOOL_ADMIN", "SYSTEM_ADMIN", "DPO"].includes(role)) {
     items.push({
       href: "/docs/pilot",
@@ -67,12 +98,28 @@ export function navForRole(role: Role | string | undefined | null): NavItem[] {
     });
   }
 
+  if (role === "HEADTEACHER" || role === "SENCO" || role === "SCHOOL_ADMIN") {
+    items.push({ href: "/app/setup", label: "Set-up", match: (p) => p.startsWith("/app/setup") });
+  }
+  if (role === "HEADTEACHER" || role === "LA_ADMIN") {
+    items.push({ href: "/app/settings", label: "Settings", match: (p) => p.startsWith("/app/settings") });
+  }
+  if (role === "DPO" || role === "HEADTEACHER") {
+    items.push({ href: "/app/dpo", label: "Data protection", match: (p) => p.startsWith("/app/dpo") });
+  }
+
+  items.push({
+    href: "/app/alerts",
+    label: "Alerts",
+    match: (p) => p.startsWith("/app/alerts"),
+  });
+
   return items;
 }
 
 export function homeForRole(role: Role | string): string {
   if (isParentPool(role as Role)) return "/app/parent";
-  if (role === "TA" || role === "TEACHER") return "/app/my-day";
+  if (["TA", "TEACHER", "HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER"].includes(role)) return "/app/my-day";
   return "/app";
 }
 
@@ -84,7 +131,25 @@ export function canAccessPath(role: Role | string, pathname: string): boolean {
     return isParentPool(role as Role);
   }
   if (pathname.startsWith("/app/my-day")) {
-    return ["SENCO", "TA", "TEACHER"].includes(role);
+    return ["SENCO", "TA", "TEACHER", "HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER"].includes(role);
+  }
+  if (pathname.startsWith("/app/settings")) {
+    return role === "HEADTEACHER" || role === "LA_ADMIN";
+  }
+  if (pathname.startsWith("/app/setup")) {
+    return ["HEADTEACHER", "SENCO", "SCHOOL_ADMIN"].includes(role);
+  }
+  if (pathname.startsWith("/app/dpo")) {
+    return role === "DPO" || role === "HEADTEACHER";
+  }
+  if (pathname.startsWith("/app/staff")) {
+    return canManagePupils(role as Role);
+  }
+  if (pathname.startsWith("/app/oversight")) {
+    return OVERSIGHT_ROLES.includes(role);
+  }
+  if (pathname.startsWith("/app/calendar")) {
+    return CALENDAR_ROLES.includes(role);
   }
   if (pathname.startsWith("/app/approvals")) {
     return canApprove(role as Role);
@@ -104,6 +169,7 @@ export function canAccessPath(role: Role | string, pathname: string): boolean {
       "LA_USER",
       "LA_ADMIN",
       "DPO",
+      "HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER",
     ].includes(role);
   }
   if (pathname === "/app" || pathname === "/app/") {
