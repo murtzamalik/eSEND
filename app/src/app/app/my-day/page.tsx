@@ -30,6 +30,24 @@ export default function MyDayPage() {
   const [forbidden, setForbidden] = useState(false);
   // A non-delivered outcome needs a reason (C9); the session waits here until one is picked.
   const [pending, setPending] = useState<{ id: string; status: string; reason: string; note: string } | null>(null);
+  // D2: sessions ticked for a group record.
+  const [group, setGroup] = useState<string[]>([]);
+  const [groupReason, setGroupReason] = useState("");
+
+  async function logGroup(status: string) {
+    setMsg("");
+    const res = await fetch("/api/delivery/group", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ sessionIds: group, status, reason: status === "DELIVERED" ? undefined : groupReason, durationMinutes: 30 }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) return setMsg(String(data.error || "Failed").replace(/_/g, " ").toLowerCase());
+    setMsg(`Recorded ${data.recorded} sessions. Add any notes on each pupil separately.`);
+    setGroup([]);
+    setGroupReason("");
+    await load();
+  }
 
   async function load() {
     const res = await fetch("/api/my-day", { credentials: "include" });
@@ -111,6 +129,29 @@ export default function MyDayPage() {
         </p>
       )}
 
+      {group.length > 0 && (
+        <Card className="sticky top-20 z-10 flex flex-wrap items-center gap-2 p-3 text-sm">
+          <strong>{group.length} selected as one group session</strong>
+          <Button size="sm" disabled={group.length < 2} onClick={() => void logGroup("DELIVERED")}>
+            Delivered to all
+          </Button>
+          <select className="rounded-md border border-[var(--line)] bg-white px-2 py-1" value={groupReason} onChange={(e) => setGroupReason(e.target.value)}>
+            <option value="">Not delivered: reason…</option>
+            {Object.entries(DELIVERY_REASONS).map(([code, r]) => (
+              <option key={code} value={code}>
+                {r.label}
+              </option>
+            ))}
+          </select>
+          <Button size="sm" variant="secondary" disabled={group.length < 2 || !groupReason} onClick={() => void logGroup("MISSED")}>
+            Not delivered to all
+          </Button>
+          <button className="text-xs underline" onClick={() => setGroup([])}>
+            Clear
+          </button>
+        </Card>
+      )}
+
       {loading || sessionLoading ? (
         <p className="text-sm text-[var(--ink-muted)]">Loading sessions…</p>
       ) : sessions.length ? (
@@ -131,7 +172,19 @@ export default function MyDayPage() {
                       {new Date(s.startsAt).toLocaleString("en-GB")} · {s.status}
                     </p>
                   </div>
-                  {s.unrecorded ? <Badge tone="warn">Needs log</Badge> : <Badge tone="ok">Recorded</Badge>}
+                  <span className="flex items-center gap-2">
+                    {s.unrecorded && (
+                      <label className="flex items-center gap-1 text-xs">
+                        <input
+                          type="checkbox"
+                          checked={group.includes(s.id)}
+                          onChange={(e) => setGroup(e.target.checked ? [...group, s.id] : group.filter((x) => x !== s.id))}
+                        />
+                        Group
+                      </label>
+                    )}
+                    {s.unrecorded ? <Badge tone="warn">Needs log</Badge> : <Badge tone="ok">Recorded</Badge>}
+                  </span>
                 </div>
                 {s.unrecorded && (
                   <div className="mt-3 flex flex-wrap gap-2">

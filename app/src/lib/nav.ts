@@ -98,6 +98,13 @@ export function navForRole(role: Role | string | undefined | null): NavItem[] {
     });
   }
 
+  if (role === "HEADTEACHER" || role === "LA_ADMIN") {
+    items.push({ href: "/app/settings", label: "Settings", match: (p) => p.startsWith("/app/settings") });
+  }
+  if (role === "DPO" || role === "HEADTEACHER") {
+    items.push({ href: "/app/dpo", label: "Data protection", match: (p) => p.startsWith("/app/dpo") });
+  }
+
   items.push({
     href: "/app/alerts",
     label: "Alerts",
@@ -122,6 +129,12 @@ export function canAccessPath(role: Role | string, pathname: string): boolean {
   }
   if (pathname.startsWith("/app/my-day")) {
     return ["SENCO", "TA", "TEACHER", "HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER"].includes(role);
+  }
+  if (pathname.startsWith("/app/settings")) {
+    return role === "HEADTEACHER" || role === "LA_ADMIN";
+  }
+  if (pathname.startsWith("/app/dpo")) {
+    return role === "DPO" || role === "HEADTEACHER";
   }
   if (pathname.startsWith("/app/staff")) {
     return canManagePupils(role as Role);

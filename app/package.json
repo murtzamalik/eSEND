@@ -19,7 +19,9 @@
     "docker:up": "docker compose up -d --build",
     "docker:down": "docker compose down",
     "docker:logs": "docker compose logs -f esend",
-    "docker:deploy": "docker compose down && docker compose up -d --build"
+    "docker:deploy": "docker compose down && docker compose up -d --build",
+    "db:audit-lock": "prisma db execute --file prisma/sql/audit-append-only.sql --schema prisma/schema.prisma",
+    "jobs:nightly": "tsx scripts/generate-sessions.ts"
   },
   "dependencies": {
     "@prisma/client": "^5.22.0",

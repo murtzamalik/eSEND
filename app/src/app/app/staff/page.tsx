@@ -3,7 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { canManagePupils } from "@/lib/rbac";
 import { homeForRole } from "@/lib/nav";
 import { AccessDenied } from "@/components/ui/AccessDenied";
-import { StaffAdmin } from "./ui";
+import { StaffAdmin, YearRollover } from "./ui";
 
 export default async function StaffPage() {
   const user = await getSessionUser();
@@ -21,6 +21,7 @@ export default async function StaffPage() {
         </p>
       </div>
       <StaffAdmin canInviteSenior={user.role === "HEADTEACHER" || user.role === "SCHOOL_ADMIN"} selfId={user.id} />
+      {(user.role === "HEADTEACHER" || user.role === "SCHOOL_ADMIN") && <YearRollover />}
     </div>
   );
 }

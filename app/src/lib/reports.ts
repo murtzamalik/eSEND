@@ -2,9 +2,7 @@ import { prisma } from "./db";
 import type { Audience, Role } from "@prisma/client";
 import { isFuture, startOfDay } from "date-fns";
 
-const DEFAULT_ADHOC_FREE = { SENCO: 10, SOCIAL_WORKER: 5 };
-const DEFAULT_ADHOC_CEILING = { SENCO: 20, SOCIAL_WORKER: 10 };
-const MAX_WORDS = 5000;
+import { getSettings } from "./settings";
 
 export async function createReport(params: {
   pupilId: string;
@@ -24,8 +22,10 @@ export async function createReport(params: {
   if (isFuture(params.periodEnd) || isFuture(params.periodStart)) {
     throw Object.assign(new Error("FUTURE_DATE"), { code: "FUTURE_DATE" });
   }
+  // E6, E8: limits come from the school's settings (headteacher or LA manager).
+  const settings = await getSettings(params.tenantId);
   const words = params.body.trim().split(/\s+/).filter(Boolean).length;
-  if (words > MAX_WORDS) {
+  if (words > settings.reportMaxWords) {
     throw Object.assign(new Error("TOO_LONG"), { code: "TOO_LONG" });
   }
 
@@ -54,9 +54,8 @@ export async function createReport(params: {
         createdAt: { gte: dayStart },
       },
     });
-    const free = params.authorRole === "SENCO" ? DEFAULT_ADHOC_FREE.SENCO : DEFAULT_ADHOC_FREE.SOCIAL_WORKER;
-    const ceiling =
-      params.authorRole === "SENCO" ? DEFAULT_ADHOC_CEILING.SENCO : DEFAULT_ADHOC_CEILING.SOCIAL_WORKER;
+    const free = params.authorRole === "SENCO" ? settings.adhocFreeSenco : settings.adhocFreeSocialWorker;
+    const ceiling = params.authorRole === "SENCO" ? settings.adhocCeilingSenco : settings.adhocCeilingSocialWorker;
     if (count >= ceiling) {
       throw Object.assign(new Error("REPORT_CEILING"), { code: "REPORT_CEILING" });
     }

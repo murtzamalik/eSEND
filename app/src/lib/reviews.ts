@@ -1,17 +1,18 @@
 import { addDays, addWeeks } from "date-fns";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
+import { DEFAULTS, getSettings, type Settings } from "./settings";
 import { reasonLabel } from "./delivery-reasons";
 
 /**
  * Default review timescales. These are placeholders until the statutory settings are agreed (I4, Q13):
  * the app shows them as dates to plan around, never as a finding that a duty was breached.
  */
-export function computeStatutoryDates(meetingDate: Date) {
+export function computeStatutoryDates(meetingDate: Date, s: Pick<Settings, "reviewCirculateWeeksBefore" | "reviewSchoolReportWeeksAfter" | "reviewLaDecisionWeeksAfter"> = DEFAULTS) {
   return {
-    circulateBy: addWeeks(meetingDate, -2),
-    schoolReportBy: addWeeks(meetingDate, 2),
-    laDecisionBy: addWeeks(meetingDate, 4),
+    circulateBy: addWeeks(meetingDate, -s.reviewCirculateWeeksBefore),
+    schoolReportBy: addWeeks(meetingDate, s.reviewSchoolReportWeeksAfter),
+    laDecisionBy: addWeeks(meetingDate, s.reviewLaDecisionWeeksAfter),
   };
 }
 
@@ -26,7 +27,7 @@ export async function createReviewPack(params: { pupilId: string; tenantId: stri
       pupilId: params.pupilId,
       tenantId: params.tenantId,
       meetingDate: params.meetingDate,
-      ...computeStatutoryDates(params.meetingDate),
+      ...computeStatutoryDates(params.meetingDate, await getSettings(params.tenantId)),
       status: "DRAFT",
       createdById: params.createdById,
     },

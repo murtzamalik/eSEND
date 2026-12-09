@@ -593,14 +593,27 @@ model DeletionCertificate {
   detailsJson  Json
 }
 
+/// Data breach log (K8). The ICO reporting decision and its reason are recorded either way.
 model BreachIncident {
-  id         String    @id @default(cuid())
-  tenantId   String
-  summary    String
-  detectedAt DateTime  @default(now())
-  notifiedAt DateTime?
-  status     String    @default("OPEN")
-  logJson    Json?
+  id              String    @id @default(cuid())
+  tenantId        String
+  summary         String
+  detectedAt      DateTime  @default(now())
+  notifiedAt      DateTime?
+  status          String    @default("OPEN")
+  logJson         Json?
+  /// LOW, MEDIUM or HIGH risk to the people affected.
+  risk            String?
+  dataInvolved    String?
+  peopleAffected  Int?
+  containedAt     DateTime?
+  /// REPORT or NOT_REPORT, with the reason.
+  icoDecision     String?
+  icoReason       String?
+  reportedToIcoAt DateTime?
+  peopleToldAt    DateTime?
+  closedAt        DateTime?
+  createdById     String?
 }
 
 model NotificationPreference {
@@ -699,4 +712,32 @@ model Notification {
   readAt    DateTime?
 
   @@index([userId, readAt])
+}
+
+/// Per-school settings (E8, K6, I4). Missing keys fall back to the defaults in lib/settings.ts.
+model SchoolSetting {
+  id          String   @id @default(cuid())
+  tenantId    String   @unique
+  json        Json
+  updatedById String?
+  updatedAt   DateTime @updatedAt
+}
+
+/// Subject access request (K3): the draft pack is reviewed and redacted before release.
+model SarRequest {
+  id                    String    @id @default(cuid())
+  pupilId               String
+  tenantId              String
+  requesterName         String
+  requesterRelationship String?
+  receivedAt            DateTime
+  dueAt                 DateTime
+  status                String    @default("OPEN")
+  redactionsJson        Json?
+  createdById           String
+  releasedAt            DateTime?
+  releasedById          String?
+  createdAt             DateTime  @default(now())
+
+  @@index([tenantId, status])
 }

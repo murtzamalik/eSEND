@@ -7,6 +7,7 @@ import { AuthzError, PROFESSIONAL_ROLES, requirePupilAccess, requireReviewPackAc
 import { isParentPool } from "@/lib/rbac";
 import { writeAudit } from "@/lib/audit";
 import { cleanText } from "@/lib/input";
+import { getSettings } from "@/lib/settings";
 
 const REVIEW_ROLES = ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN"];
 const KINDS = ["PARENT", "PUPIL", "SCHOOL", "PROFESSIONAL"];
@@ -119,7 +120,7 @@ export async function POST(req: Request) {
         if (!reason) throw new AuthzError("REASON_REQUIRED", 400);
         const updated = await prisma.reviewPack.update({
           where: { id: pack.id },
-          data: { meetingDate, ...computeStatutoryDates(meetingDate), postponedFrom: pack.postponedFrom ?? pack.meetingDate, postponedReason: reason },
+          data: { meetingDate, ...computeStatutoryDates(meetingDate, await getSettings(pupil.tenantId)), postponedFrom: pack.postponedFrom ?? pack.meetingDate, postponedReason: reason },
         });
         await audit(pupil.tenantId, pack.id, "REVIEW_POSTPONED", { from: pack.meetingDate, to: meetingDate, reason });
         return NextResponse.json({ pack: updated });

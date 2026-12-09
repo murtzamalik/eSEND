@@ -310,3 +310,66 @@ function Invite({ canInviteSenior, onInvited }: { canInviteSenior: boolean; onIn
     </Card>
   );
 }
+
+type RolloverRow = { pupilId: string; name: string; from: string | null; to: string | null; leaver: boolean };
+
+/** M2: move everyone up a year, with a preview first. */
+export function YearRollover() {
+  const [finalYear, setFinalYear] = useState("Year 6");
+  const [plan, setPlan] = useState<RolloverRow[] | null>(null);
+  const [endAssignments, setEndAssignments] = useState(true);
+  const [confirm, setConfirm] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  return (
+    <section className="space-y-2">
+      <h2 className="font-display text-lg font-semibold">New academic year</h2>
+      <Card className="space-y-3 p-4 text-sm">
+        <p className="text-[var(--ink-muted)]">
+          Moves every pupil up a year group. Pupils in the final year are marked as left; their records are kept. Plans and records are not changed.
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex items-center gap-1">
+            Final year group <input className={field} value={finalYear} onChange={(e) => setFinalYear(e.target.value)} />
+          </label>
+          <Button size="sm" variant="secondary" onClick={async () => { const r = await fetch(`/api/school/rollover?finalYear=${encodeURIComponent(finalYear)}`); if (r.ok) setPlan((await r.json()).plan); }}>
+            Preview
+          </Button>
+        </div>
+        {plan && (
+          <>
+            <ul className="max-h-64 overflow-auto">
+              {plan.map((p) => (
+                <li key={p.pupilId} className="flex justify-between gap-2 border-b border-[var(--line)] py-1">
+                  <span>{p.name}</span>
+                  <span className={p.to || p.leaver ? "" : "text-red-700"}>
+                    {p.from ?? "no year group"} → {p.leaver ? "leaves" : p.to ?? "not recognised, left unchanged"}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={endAssignments} onChange={(e) => setEndAssignments(e.target.checked)} /> End teaching assistant and teacher assignments so new ones can be set
+            </label>
+            <div className="flex flex-wrap items-center gap-2">
+              <input className={field} placeholder='Type "ROLL OVER" to confirm' value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+              <Button
+                size="sm"
+                disabled={confirm !== "ROLL OVER"}
+                onClick={async () => {
+                  const r = await fetch("/api/school/rollover", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ finalYear, endAssignments, confirm }) });
+                  const d = await r.json().catch(() => ({}));
+                  setMsg(r.ok ? `Done: ${d.moved} moved up, ${d.left} left, ${d.skipped.length} unchanged, ${d.assignmentsEnded} assignments ended.` : "Could not roll over.");
+                  setPlan(null);
+                  setConfirm("");
+                }}
+              >
+                Roll over
+              </Button>
+            </div>
+          </>
+        )}
+        {msg && <p className="text-[var(--ink-muted)]">{msg}</p>}
+      </Card>
+    </section>
+  );
+}
