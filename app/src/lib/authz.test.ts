@@ -70,7 +70,7 @@ describe("requirePupilAccess: school isolation", () => {
   it("system admins and blocked users are refused; unknown pupils are 404", async () => {
     await denied(requirePupilAccess(u.sysadmin, "jamie", "read"), "SYSADMIN_NO_PUPIL");
     db.accessBlock.rows.push({ id: "b1", pupilId: "jamie", blockedUserId: "sencoA" });
-    await denied(requirePupilAccess(u.sencoA, "jamie", "read"), "ACCESS_BLOCKED");
+    await denied(requirePupilAccess(u.sencoA, "jamie", "read"), "FORBIDDEN");
     await denied(requirePupilAccess(u.sencoB, "nobody", "read"), "NOT_FOUND");
   });
 });

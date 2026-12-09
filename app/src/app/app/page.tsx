@@ -4,7 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { homeForRole } from "@/lib/nav";
 import { canManagePupils, isParentPool } from "@/lib/rbac";
-import { listableTenantIds } from "@/lib/authz";
+import { blockedPupilIds, listableTenantIds } from "@/lib/authz";
 import { displayName } from "@/lib/pupils";
 import { PupilListMeta } from "@/components/pupils/PupilIdentity";
 import { Badge, Card, EmptyState, Stat } from "@/components/ui/primitives";
@@ -38,10 +38,11 @@ export default async function AppHome() {
       include: { pupil: true },
       take: 100,
     });
-    pupils = assigns.map((a) => a.pupil).sort((a, b) => a.legalName.localeCompare(b.legalName));
+    const blocked = new Set(await blockedPupilIds(user.id));
+    pupils = assigns.map((a) => a.pupil).filter((p) => !blocked.has(p.id)).sort((a, b) => a.legalName.localeCompare(b.legalName));
   } else {
     pupils = await prisma.pupil.findMany({
-      where: tenantFilter,
+      where: { ...tenantFilter, id: { notIn: await blockedPupilIds(user.id) } },
       take: 200,
       orderBy: { legalName: "asc" },
     });

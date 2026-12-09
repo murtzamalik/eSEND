@@ -1,6 +1,9 @@
 import type { Role } from "@prisma/client";
 import { canApprove, canManagePupils, isParentPool } from "./rbac";
 
+/** Roles that record INSET days, trips and closures (C4). */
+export const CALENDAR_ROLES: string[] = ["SCHOOL_ADMIN", "SENCO", "HEADTEACHER"];
+
 export type NavItem = {
   href: string;
   label: string;
@@ -59,6 +62,14 @@ export function navForRole(role: Role | string | undefined | null): NavItem[] {
     });
   }
 
+  if (CALENDAR_ROLES.includes(role)) {
+    items.push({
+      href: "/app/calendar",
+      label: "Calendar",
+      match: (p) => p.startsWith("/app/calendar"),
+    });
+  }
+
   if (["SENCO", "SCHOOL_ADMIN", "SYSTEM_ADMIN", "DPO"].includes(role)) {
     items.push({
       href: "/docs/pilot",
@@ -85,6 +96,9 @@ export function canAccessPath(role: Role | string, pathname: string): boolean {
   }
   if (pathname.startsWith("/app/my-day")) {
     return ["SENCO", "TA", "TEACHER"].includes(role);
+  }
+  if (pathname.startsWith("/app/calendar")) {
+    return CALENDAR_ROLES.includes(role);
   }
   if (pathname.startsWith("/app/approvals")) {
     return canApprove(role as Role);

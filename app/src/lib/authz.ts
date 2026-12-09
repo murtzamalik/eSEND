@@ -76,7 +76,8 @@ export async function requirePupilAccess(
   if (!pupil) throw notFound();
 
   const blocked = await prisma.accessBlock.findFirst({ where: { pupilId, blockedUserId: user.id } });
-  if (blocked) throw forbidden("ACCESS_BLOCKED");
+  // Same answer as any other refusal, so a blocked adult cannot tell a block exists (A4).
+  if (blocked) throw forbidden();
 
   const home = Boolean(user.organisationId) && user.organisationId === pupil.tenantId;
 
@@ -233,6 +234,12 @@ export async function requireCanAdministerUser(actor: SessionUser, targetUserId:
 }
 
 /** Tenant ids whose pupils a user may list (their school, or the schools in their LA). */
+/** Pupils this user has been blocked from (A4), to leave out of every list. */
+export async function blockedPupilIds(userId: string): Promise<string[]> {
+  const rows = await prisma.accessBlock.findMany({ where: { blockedUserId: userId }, select: { pupilId: true } });
+  return rows.map((r) => r.pupilId);
+}
+
 export async function listableTenantIds(user: SessionUser): Promise<string[]> {
   if (!user.organisationId || user.role === "SYSTEM_ADMIN") return [];
   if (isLaRole(user.role)) {

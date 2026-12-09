@@ -21,7 +21,7 @@ export async function GET() {
       organisationId: user.organisationId,
       role: { in: [...ASSIGNABLE] },
     },
-    select: { id: true, name: true, email: true, role: true },
+    select: { id: true, name: true, email: true, role: true, accessExpiresAt: true },
     orderBy: [{ role: "asc" }, { name: "asc" }],
   });
 

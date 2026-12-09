@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { blockedPupilIds } from "@/lib/authz";
 import { startOfDay, endOfDay } from "date-fns";
 
 export async function GET() {
@@ -15,6 +16,7 @@ export async function GET() {
     where: {
       startsAt: { gte: from, lte: to },
       provisionItem: { assigneeUserId: user.id },
+      pupilId: { notIn: await blockedPupilIds(user.id) },
     },
     include: { provisionItem: true, pupil: true, deliveryRecord: true },
     orderBy: { startsAt: "asc" },

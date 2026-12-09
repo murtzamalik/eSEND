@@ -148,6 +148,11 @@ function makeModel(rows: Row[], lookup: Lookup) {
       rows.push(row);
       return row;
     },
+    async delete(args: { where: Where }) {
+      const i = rows.findIndex((r) => matches(r, args.where));
+      if (i < 0) throw new Error("Record to delete does not exist");
+      return rows.splice(i, 1)[0];
+    },
     async deleteMany(args: { where?: Where } = {}) {
       let n = 0;
       for (let i = rows.length - 1; i >= 0; i--) {

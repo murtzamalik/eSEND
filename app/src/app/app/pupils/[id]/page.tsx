@@ -13,6 +13,8 @@ import { Badge, Card, Stat } from "@/components/ui/primitives";
 import { PupilActions } from "./ui";
 import { PlanVersions } from "@/components/pupils/PlanVersions";
 import { EvidenceTimeline } from "@/components/pupils/EvidenceTimeline";
+import { AccessBlocksPanel } from "@/components/pupils/AccessBlocksPanel";
+import { GapsAndActions } from "@/components/pupils/GapsAndActions";
 import type { ExtractedPlan } from "@/lib/ehcp-extract";
 /* Callers: /app/pupils/[id]. APIs: access panel → /api/pupils/:id/access. User: TA/Teacher visibility + per-pupil parents. */
 
@@ -72,6 +74,16 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
   const gaps = await prisma.expectedSession.count({
     where: { pupilId: id, status: "NO_RECORD", endsAt: { lt: new Date() } },
   });
+  const isStaff = !family && !["LA_USER", "LA_ADMIN"].includes(user.role);
+  const gapList = isStaff
+    ? await prisma.expectedSession.findMany({
+        where: { pupilId: id, status: "NO_RECORD", endsAt: { lt: new Date() } },
+        include: { provisionItem: { select: { itemRef: true } } },
+        orderBy: { startsAt: "desc" },
+        take: 20,
+      })
+    : [];
+  const canBlock = ["SENCO", "DPO"].includes(user.role) && user.organisationId === pupil.tenantId;
   const ta = await prisma.user.findFirst({ where: { role: "TA", organisationId: pupil.tenantId } });
   const showActions = canImportPlan(user.role) || user.role === "SENCO";
   const manageAccess = canManagePupils(user.role);
@@ -111,6 +123,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
       />
 
       <PupilAccessPanel pupilId={id} canManage={manageAccess} />
+      {canBlock && <AccessBlocksPanel pupilId={id} />}
 
       <div className="grid gap-3 sm:grid-cols-3">
         <Stat label="No-record gaps" value={gaps} tone={gaps ? "danger" : "ok"} />
@@ -146,10 +159,17 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         </ul>
       </section>
 
+      {isStaff && (
+        <GapsAndActions
+          pupilId={id}
+          gaps={gapList.map((g) => ({ id: g.id, startsAt: g.startsAt.toISOString(), provisionRef: g.provisionItem.itemRef }))}
+        />
+      )}
+
       <EvidenceTimeline
         pupilId={id}
         provisions={provisions.map((p) => ({ id: p.id, itemRef: p.itemRef }))}
-        canObserve={!isParentPool(user.role) && !["LA_USER", "LA_ADMIN"].includes(user.role)}
+        canObserve={isStaff}
         isFamily={isParentPool(user.role)}
       />
 
