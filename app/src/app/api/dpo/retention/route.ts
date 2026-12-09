@@ -53,6 +53,8 @@ export async function POST(req: Request) {
         if (!item) throw new AuthzError("NOT_YET_DUE", 409);
         const blocked = await blockers(item.pupilId);
         if (blocked.length) throw new AuthzError(blocked[0], 409);
+      } else if (b.scope === "CONTRACT_END") {
+        if (user.role !== "HEADTEACHER") throw new AuthzError("FORBIDDEN", 403);
       } else if (b.scope !== "WITHDRAWN_MEDIA") throw new AuthzError("INVALID_SCOPE", 400);
       const open = await prisma.disposalRequest.findFirst({ where: { tenantId, scope: b.scope, pupilId: b.scope === "PUPIL_RECORD" ? b.pupilId : null, status: "PROPOSED" } });
       if (open) throw new AuthzError("ALREADY_PROPOSED", 409);

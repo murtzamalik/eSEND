@@ -116,10 +116,28 @@ export async function executeDisposal(requestId: string, approverId: string, now
     const blocked = await blockers(pupil.id);
     if (blocked.length) throw new RetentionError(blocked[0], 409);
     counts = await purgePupil(pupil.id);
+  } else if (req.scope === "CONTRACT_END") {
+    // K11: only after the school has taken its full export, and never past a legal hold or open request.
+    const exported = await prisma.auditEvent.findFirst({ where: { tenantId: req.tenantId, action: "SCHOOL_EXPORTED" } });
+    if (!exported) throw new RetentionError("EXPORT_FIRST", 409);
+    const pupils = await prisma.pupil.findMany({ where: { tenantId: req.tenantId } });
+    for (const p of pupils) {
+      const blocked = await blockers(p.id);
+      if (blocked.length) throw new RetentionError(blocked[0], 409);
+    }
+    counts = { pupils: pupils.length };
+    for (const p of pupils) for (const [k, v] of Object.entries(await purgePupil(p.id))) counts[k] = (counts[k] ?? 0) + v;
+    const revoked = await prisma.user.updateMany({ where: { organisationId: req.tenantId, accessRevokedAt: null }, data: { accessRevokedAt: now } });
+    counts.accountsClosed = revoked.count;
   } else counts = await purgeWithdrawnMedia(req.tenantId, now);
   const details = {
     scope: req.scope,
-    rule: req.scope === "PUPIL_RECORD" ? `Date of birth + ${await retentionYears(req.tenantId)} years, after leaving` : `${WITHDRAWN_MEDIA_DAYS} days after consent withdrawn`,
+    rule:
+      req.scope === "PUPIL_RECORD"
+        ? `Date of birth + ${await retentionYears(req.tenantId)} years, after leaving`
+        : req.scope === "CONTRACT_END"
+          ? "End of contract, after the school's full export"
+          : `${WITHDRAWN_MEDIA_DAYS} days after consent withdrawn`,
     reason: req.reason,
     proposedById: req.proposedById,
     approvedById: approverId,

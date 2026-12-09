@@ -221,7 +221,7 @@ type Retention = {
 };
 
 /** K9: records past their retention period, two-person disposal, and certificates. */
-export function RetentionReview() {
+export function RetentionReview({ isHead = false }: { isHead?: boolean }) {
   const [data, setData] = useState<Retention | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const load = useCallback(async () => {
@@ -274,7 +274,7 @@ export function RetentionReview() {
       {data.requests.filter((r) => r.status === "PROPOSED").map((r) => (
         <Card key={r.id} className="flex flex-wrap items-center justify-between gap-2 p-3 text-sm">
           <span>
-            Dispose of {r.scope === "PUPIL_RECORD" ? `the record of ${name(r.pupilId)}` : "withdrawn-consent media"} · proposed {d(r.createdAt)}
+            Dispose of {r.scope === "PUPIL_RECORD" ? `the record of ${name(r.pupilId)}` : r.scope === "CONTRACT_END" ? "every record the school holds (end of contract)" : "withdrawn-consent media"} · proposed {d(r.createdAt)}
           </span>
           {r.proposedById === data.me ? (
             <Badge tone="neutral">waiting for a second person</Badge>
@@ -313,6 +313,18 @@ export function RetentionReview() {
               </li>
             ))}
           </ul>
+        </Card>
+      )}
+      {isHead && (
+        <Card className="space-y-2 p-3 text-sm">
+          <h3 className="font-medium">End of contract</h3>
+          <p className="text-[var(--ink-muted)]">Download everything first. Deleting everything then needs a second person to approve, and closes every account.</p>
+          <div className="flex flex-wrap gap-2">
+            <a className="underline" href="/api/school/export">Download all school records</a>
+            <Button size="sm" variant="secondary" onClick={() => confirm("Propose deleting every record this school holds?") && void act({ action: "propose", scope: "CONTRACT_END", reason: "End of contract" }, "Proposed. Another person must approve it.")}>
+              Propose deleting everything
+            </Button>
+          </div>
         </Card>
       )}
       {msg && <p className="text-xs text-[var(--ink-muted)]">{msg}</p>}

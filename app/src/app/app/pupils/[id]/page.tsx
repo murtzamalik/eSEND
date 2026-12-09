@@ -170,6 +170,14 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
 
       <PupilAccessPanel pupilId={id} canManage={manageAccess} />
       {manageAccess && user.organisationId === pupil.tenantId && <DualRegistrationPanel pupilId={id} />}
+      {["SENCO", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId && (
+        <p className="text-sm">
+          <a className="underline" href={`/api/pupils/${id}/transfer`}>
+            Download the full record for a transfer
+          </a>{" "}
+          <span className="text-[var(--ink-muted)]">(a zip of everything held, to send securely to the next school or the LA)</span>
+        </p>
+      )}
       {canBlock && <AccessBlocksPanel pupilId={id} />}
 
       <DeliveryProgress summary={summary} />

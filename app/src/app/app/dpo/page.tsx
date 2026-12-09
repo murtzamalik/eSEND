@@ -19,7 +19,7 @@ export default async function DpoPage() {
       </div>
       <Sars />
       <Breaches />
-      <RetentionReview />
+      <RetentionReview isHead={user.role === "HEADTEACHER"} />
     </div>
   );
 }
