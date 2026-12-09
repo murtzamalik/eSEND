@@ -49,6 +49,7 @@ export async function assemblePack(pupilId: string, since?: Date) {
     prisma.observation.findMany({ where: { pupilId, approvalStatus: "APPROVED", audience: { in: ["PARENT", "LA", "STAFF"] } } }),
     prisma.aboutMeProfile.findUnique({ where: { pupilId } }),
   ]);
+  const voice = await prisma.pupilVoice.findMany({ where: { pupilId, approvalStatus: "APPROVED", ...(since ? { createdAt: { gte: since } } : {}) } });
   const ratings = outcomes.length
     ? await prisma.outcomeRating.findMany({ where: { outcomeId: { in: outcomes.map((o) => o.id) }, status: "APPROVED" } })
     : [];
@@ -80,6 +81,9 @@ export async function assemblePack(pupilId: string, since?: Date) {
       .slice(0, 30)
       .map((o) => ({ at: o.createdAt, body: o.body })),
     unrecordedSessions: gaps,
+    pupilVoice: voice
+      .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())
+      .map((v) => ({ at: v.createdAt, body: v.body, method: v.method, helpedBy: v.helpedBy })),
   };
 }
 

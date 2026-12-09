@@ -45,7 +45,7 @@ export default function MyDayPage() {
 
   useEffect(() => {
     if (!sessionLoading && user) {
-      if (!["SENCO", "TA", "TEACHER"].includes(user.role)) {
+      if (!["SENCO", "TA", "TEACHER", "HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER"].includes(user.role)) {
         setForbidden(true);
         setLoading(false);
         return;

@@ -9,7 +9,7 @@ import { displayName } from "@/lib/pupils";
 import { AccessDenied } from "@/components/ui/AccessDenied";
 import { PupilIdentityCard } from "@/components/pupils/PupilIdentity";
 import { PupilAccessPanel } from "@/components/pupils/PupilAccessPanel";
-import { Badge, Card, Stat } from "@/components/ui/primitives";
+import { Badge, Card } from "@/components/ui/primitives";
 import { PupilActions } from "./ui";
 import { PlanVersions } from "@/components/pupils/PlanVersions";
 import { EvidenceTimeline } from "@/components/pupils/EvidenceTimeline";
@@ -19,6 +19,9 @@ import { AboutMe } from "@/components/pupils/AboutMe";
 import { ProvisionSetup, type SetupItem } from "@/components/pupils/ProvisionSetup";
 import { OutcomeMeasures } from "@/components/pupils/OutcomeMeasures";
 import { ConcernsPanel } from "@/components/pupils/ConcernsPanel";
+import { DeliveryProgress } from "@/components/pupils/DeliveryProgress";
+import { PupilVoicePanel } from "@/components/pupils/PupilVoicePanel";
+import { pupilSummary } from "@/lib/pupil-summary";
 import { PlanAmendmentEditor } from "@/components/pupils/PlanAmendmentEditor";
 import { itemMarkers } from "@/lib/plan-changes";
 import { ReviewsPanel, type ContributorOption } from "@/components/pupils/ReviewsPanel";
@@ -112,6 +115,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
   const markers = currentPlan ? await itemMarkers(currentPlan.id, currentPlan.extractedJson) : { amended: {}, corrected: [] as string[] };
   const markersFor = (ref: string | null) => (ref ? { amended: (markers.amended as Record<string, { at: string; reason: string }>)[ref] ?? null, corrected: markers.corrected.includes(ref) } : undefined);
   const laAmends = canAmendPlan(user.role) && Boolean(currentPlan);
+  const summary = await pupilSummary(id, currentPlan?.id ?? null, family);
   const setupPrompts =
     ["SENCO", "SCHOOL_ADMIN", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId
       ? await deliverySetupPrompts(id)
@@ -158,11 +162,10 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
       <PupilAccessPanel pupilId={id} canManage={manageAccess} />
       {canBlock && <AccessBlocksPanel pupilId={id} />}
 
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Stat label="No-record gaps" value={gaps} tone={gaps ? "danger" : "ok"} />
-        <Stat label="Provisions" value={provisions.length} />
-        <Stat label="Layer model" value="2" hint="Plan read-only · school record separate" />
-      </div>
+      <DeliveryProgress summary={summary} />
+      <p className="text-xs text-[var(--ink-muted)]">
+        {provisions.length} provision item{provisions.length === 1 ? "" : "s"} on the plan in force{gaps ? `; ${gaps} past session${gaps === 1 ? "" : "s"} with no record` : ""}. The plan stays as issued; school records sit alongside it.
+      </p>
 
       <Card className="border-dashed border-amber-300/70 bg-amber-50/50 p-4 text-sm">
         <p className="text-xs font-semibold uppercase tracking-wide text-amber-900">School record — not part of the EHCP</p>
@@ -249,6 +252,8 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         }
         canEscalate={["SENCO", "HEADTEACHER", "DPO", "SCHOOL_ADMIN"].includes(user.role) && user.organisationId === pupil.tenantId}
       />
+
+      <PupilVoicePanel pupilId={id} canAdd={user.role === "PUPIL" || (isStaff && user.organisationId === pupil.tenantId)} isPupil={user.role === "PUPIL"} />
 
       <ReviewsPanel pupilId={id} contributorOptions={contributorOptions} />
 

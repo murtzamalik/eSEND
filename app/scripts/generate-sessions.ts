@@ -4,9 +4,11 @@
  */
 import { regenerateAll } from "../src/lib/provision-setup";
 import { endExpiredCovers } from "../src/lib/staff";
+import { notifyOverdue } from "../src/lib/notify";
 import { prisma } from "../src/lib/db";
 
 endExpiredCovers()
+  .then(() => notifyOverdue())
   .then(() => regenerateAll())
   .then((r) => console.log(`Checked ${r.pupils} pupils, created ${r.created} expected sessions.`))
   .catch((e) => {

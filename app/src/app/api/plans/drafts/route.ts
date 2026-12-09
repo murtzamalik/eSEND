@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { notifyPlanChange } from "@/lib/notify";
 import type { Prisma } from "@prisma/client";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
@@ -66,6 +67,7 @@ export async function POST(req: Request) {
         changes: draft.changesJson,
       });
       await prisma.planAmendmentDraft.update({ where: { id: draft.id }, data: { status: "ISSUED", issuedVersionId: version.id } });
+      await notifyPlanChange(pupil.id);
       return NextResponse.json({ draft: { ...draft, status: "ISSUED" }, version });
     } catch (e) {
       if (e instanceof PlanChangeError) return NextResponse.json({ error: e.code }, { status: 400 });

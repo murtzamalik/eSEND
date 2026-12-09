@@ -2,10 +2,36 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useSession } from "@/components/session/SessionProvider";
 import { Badge, Button, cn } from "@/components/ui/primitives";
 import { navForRole } from "@/lib/nav";
+
+/** Unread alert count; checks again every two minutes. */
+function AlertBell() {
+  const [unread, setUnread] = useState(0);
+  const pathname = usePathname();
+  useEffect(() => {
+    let live = true;
+    const check = () =>
+      fetch("/api/notifications")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => live && d && setUnread(d.unread))
+        .catch(() => undefined);
+    void check();
+    const t = setInterval(check, 120_000);
+    return () => {
+      live = false;
+      clearInterval(t);
+    };
+  }, [pathname]);
+  return (
+    <Link href="/app/alerts" className="relative inline-flex h-10 items-center rounded-xl border border-[var(--line)] bg-white px-3 text-sm" aria-label={`Alerts, ${unread} unread`}>
+      Alerts
+      {unread > 0 && <span className="ml-2 rounded-full bg-[var(--accent)] px-2 text-xs font-semibold text-white">{unread}</span>}
+    </Link>
+  );
+}
 
 function roleLabel(role: string) {
   return role.replaceAll("_", " ");
@@ -127,6 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               Plan stays authoritative · school delivery never overwrites EHCP
             </p>
           </div>
+          {user && user.role !== "SYSTEM_ADMIN" && <AlertBell />}
           <div className="hidden items-center gap-2 sm:flex">
             <span className="session-pulse h-2 w-2 rounded-full bg-emerald-500" title="Session active" />
             <span className="text-xs text-[var(--ink-muted)]">Session live</span>

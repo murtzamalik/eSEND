@@ -1,0 +1,97 @@
+import type { Role } from "@prisma/client";
+import { prisma } from "./db";
+import { writeAudit } from "./audit";
+import type { SessionUser } from "./auth";
+import { AuthzError, PROFESSIONAL_ROLES } from "./authz";
+import { isParentPool } from "./rbac";
+import { displayName } from "./pupils";
+
+export type QueueKind = "delivery" | "observation" | "comment" | "rating" | "voice";
+export type QueueItem = {
+  kind: QueueKind;
+  id: string;
+  pupilId: string;
+  pupilName: string;
+  authorName: string | null;
+  authorRole: Role | null;
+  summary: string;
+  createdAt: Date;
+  /** H5: family, pupil, outside-professional or flagged content is checked first, and needs an explicit check. */
+  sensitive: boolean;
+  why: string | null;
+};
+
+const thirdParty = (role: Role | null | undefined) => !!role && (isParentPool(role) || PROFESSIONAL_ROLES.includes(role));
+
+/** Everything waiting for the school's approval, sensitive and third-party content first (H5). */
+export async function approvalQueue(tenantId: string): Promise<QueueItem[]> {
+  const pupils = await prisma.pupil.findMany({ where: { tenantId } });
+  const ids = pupils.map((p) => p.id);
+  const name = new Map(pupils.map((p) => [p.id, displayName(p)]));
+  const [deliveries, observations, comments, voices] = await Promise.all([
+    prisma.deliveryRecord.findMany({ where: { tenantId, approvalStatus: "SUBMITTED" } }),
+    prisma.observation.findMany({ where: { tenantId, approvalStatus: "SUBMITTED" } }),
+    prisma.comment.findMany({ where: { tenantId, approvalStatus: "SUBMITTED", withdrawnAt: null } }),
+    prisma.pupilVoice.findMany({ where: { tenantId, approvalStatus: "SUBMITTED" } }),
+  ]);
+  const outcomes = ids.length ? await prisma.outcome.findMany({ where: { pupilId: { in: ids } } }) : [];
+  const ratings = outcomes.length
+    ? await prisma.outcomeRating.findMany({ where: { outcomeId: { in: outcomes.map((o) => o.id) }, status: "SUBMITTED" } })
+    : [];
+  const authorIds = [
+    ...deliveries.map((d) => d.authorId),
+    ...observations.map((o) => o.authorId),
+    ...comments.map((c) => c.authorId),
+    ...ratings.map((r) => r.proposedById),
+    ...voices.map((v) => v.recordedById),
+  ].filter(Boolean) as string[];
+  const authors = new Map(
+    (authorIds.length ? await prisma.user.findMany({ where: { id: { in: [...new Set(authorIds)] } } }) : []).map((u) => [u.id, u])
+  );
+  const who = (id: string | null) => (id ? authors.get(id) : undefined);
+  const items: QueueItem[] = [];
+  for (const d of deliveries) {
+    const a = who(d.authorId);
+    items.push({ kind: "delivery", id: d.id, pupilId: d.pupilId, pupilName: name.get(d.pupilId) ?? "", authorName: a?.name ?? null, authorRole: a?.role ?? null, summary: `${d.status.toLowerCase()}${d.note ? `: ${d.note}` : ""}`, createdAt: d.createdAt, sensitive: thirdParty(a?.role), why: thirdParty(a?.role) ? "Written by someone outside the school staff" : null });
+  }
+  for (const o of observations) {
+    const sensitive = o.sensitiveReviewNeeded || thirdParty(o.authorRole);
+    items.push({ kind: "observation", id: o.id, pupilId: o.pupilId, pupilName: name.get(o.pupilId) ?? "", authorName: who(o.authorId)?.name ?? null, authorRole: o.authorRole, summary: o.body, createdAt: o.createdAt, sensitive, why: o.sensitiveReviewNeeded ? "Marked sensitive by the author" : sensitive ? "Written by someone outside the school staff" : null });
+  }
+  for (const c of comments) {
+    if (!c.pupilId) continue;
+    items.push({ kind: "comment", id: c.id, pupilId: c.pupilId, pupilName: name.get(c.pupilId) ?? "", authorName: who(c.authorId)?.name ?? null, authorRole: c.authorRole, summary: c.body, createdAt: c.createdAt, sensitive: true, why: "From the family" });
+  }
+  for (const v of voices) {
+    items.push({ kind: "voice", id: v.id, pupilId: v.pupilId, pupilName: name.get(v.pupilId) ?? "", authorName: who(v.recordedById)?.name ?? null, authorRole: v.recordedByRole, summary: v.body, createdAt: v.createdAt, sensitive: true, why: "The pupil's own words" });
+  }
+  for (const r of ratings) {
+    const o = outcomes.find((x) => x.id === r.outcomeId)!;
+    const a = who(r.proposedById);
+    items.push({ kind: "rating", id: r.id, pupilId: o.pupilId, pupilName: name.get(o.pupilId) ?? "", authorName: a?.name ?? null, authorRole: a?.role ?? null, summary: `${o.itemRef}: ${r.rating.replace(/_/g, " ").toLowerCase()} (evidence: ${r.evidenceRef})`, createdAt: r.createdAt, sensitive: thirdParty(a?.role), why: thirdParty(a?.role) ? "Written by someone outside the school staff" : null });
+  }
+  return items.sort((a, b) => Number(b.sensitive) - Number(a.sensitive) || a.createdAt.getTime() - b.createdAt.getTime());
+}
+
+/**
+ * Approve, return or reject an observation, family comment, pupil voice entry or outcome rating.
+ * Sensitive items need `checked: true`, meaning the approver has read it for third-party and safeguarding content.
+ */
+export async function decide(actor: SessionUser, kind: Exclude<QueueKind, "delivery">, id: string, decision: "APPROVE" | "RETURN" | "REJECT", checked: boolean) {
+  const queue = await approvalQueue(actor.organisationId ?? "__none__");
+  const item = queue.find((i) => i.kind === kind && i.id === id);
+  if (!item) throw new AuthzError("NOT_FOUND", 404);
+  if (item.sensitive && decision === "APPROVE" && !checked) throw new AuthzError("SENSITIVE_CHECK_REQUIRED", 400);
+  const status = decision === "APPROVE" ? "APPROVED" : decision === "RETURN" ? "RETURNED" : "REJECTED";
+  if (kind === "observation") {
+    await prisma.observation.update({ where: { id }, data: { approvalStatus: status, ...(item.sensitive && decision === "APPROVE" ? { sensitiveReviewPassed: true } : {}) } });
+  } else if (kind === "comment") {
+    await prisma.comment.update({ where: { id }, data: { approvalStatus: status } });
+  } else if (kind === "voice") {
+    await prisma.pupilVoice.update({ where: { id }, data: { approvalStatus: status, approvedById: decision === "APPROVE" ? actor.id : null } });
+  } else {
+    await prisma.outcomeRating.update({ where: { id }, data: { status, approvedById: decision === "APPROVE" ? actor.id : null } });
+  }
+  await writeAudit({ tenantId: actor.organisationId, actorId: actor.id, actorRole: actor.role, action: `${kind.toUpperCase()}_${status}`, entityType: kind, entityId: id, after: { sensitiveChecked: checked } });
+  return { status };
+}

@@ -8,7 +8,7 @@ import { startOfDay, endOfDay } from "date-fns";
 export async function GET() {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
-  if (!["SENCO", "TA", "TEACHER"].includes(user.role)) {
+  if (!["SENCO", "TA", "TEACHER", "HEALTH_PROFESSIONAL", "SOCIAL_WORKER", "EXTERNAL_PROFESSIONAL", "OTHER_PROVIDER"].includes(user.role)) {
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
   const from = startOfDay(new Date());

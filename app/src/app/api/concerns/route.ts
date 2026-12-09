@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { notify } from "@/lib/notify";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { raiseConcern, escalateConcern } from "@/lib/trust";
@@ -46,6 +47,11 @@ export async function POST(req: Request) {
       targetType: typeof body.targetType === "string" ? body.targetType.slice(0, 50) : undefined,
       targetId: typeof body.targetId === "string" ? body.targetId.slice(0, 100) : undefined,
     });
+    const seniors = await prisma.user.findMany({
+      where: { organisationId: pupil.tenantId, role: { in: ["SENCO", "HEADTEACHER", "DPO"] }, accessRevokedAt: null },
+      select: { id: true },
+    });
+    await notify(seniors.map((s) => s.id).filter((id) => id !== user.id), "concern", "A concern has been raised", `/app/pupils/${pupil.id}`);
     return NextResponse.json({ concern });
   });
 }

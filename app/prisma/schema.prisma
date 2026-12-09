@@ -500,17 +500,6 @@ model AboutMeProfile {
   updatedAt DateTime @updatedAt
 }
 
-model PupilVoice {
-  id            String   @id @default(cuid())
-  pupilId       String
-  tenantId      String
-  content       String
-  captureMethod String
-  scribedById   String?
-  pupilAgrees   Boolean?
-  createdAt     DateTime @default(now())
-}
-
 model ReviewPack {
   id                 String               @id @default(cuid())
   pupilId            String
@@ -666,4 +655,40 @@ model PlanAmendmentDraft {
   updatedAt        DateTime  @updatedAt
 
   @@index([pupilId, status])
+}
+
+/// The pupil's own views (H3), with how they were captured and who helped.
+model PupilVoice {
+  id             String         @id @default(cuid())
+  pupilId        String
+  tenantId       String
+  body           String
+  /// SPOKEN, WRITTEN, SYMBOLS, DRAWING, SIGNED or OTHER.
+  method         String
+  /// "Own words, no help" or who helped and how, e.g. "TA scribed".
+  helpedBy       String?
+  helperUserId   String?
+  /// The pupil agreed this is what they meant (when someone else wrote it down).
+  pupilAgrees    Boolean?
+  recordedById   String
+  recordedByRole Role
+  audience       Audience       @default(PARENT)
+  approvalStatus ApprovalStatus @default(SUBMITTED)
+  approvedById   String?
+  createdAt      DateTime       @default(now())
+
+  @@index([pupilId, createdAt])
+}
+
+/// In-app alert (L1, L2). Carries a link and a neutral title only, never record content.
+model Notification {
+  id        String    @id @default(cuid())
+  userId    String
+  kind      String
+  title     String
+  link      String
+  createdAt DateTime  @default(now())
+  readAt    DateTime?
+
+  @@index([userId, readAt])
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { notifyApprovers } from "@/lib/notify";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { requirePupilAccess, withAuthz } from "@/lib/authz";
@@ -30,6 +31,7 @@ export async function POST(req: Request) {
         approvalStatus: family ? "SUBMITTED" : "APPROVED",
       },
     });
+    if (family) await notifyApprovers(pupil.tenantId, pupil.id);
     return NextResponse.json({ comment });
   });
 }

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { notifyApprovers } from "@/lib/notify";
 import type { Audience, DeliveryStatus } from "@prisma/client";
 import { getSessionUser } from "@/lib/auth";
 import { logDelivery } from "@/lib/delivery";
@@ -52,6 +53,7 @@ export async function POST(req: Request) {
         audience: AUDIENCES.includes(body.audience) ? body.audience : undefined,
         autoPublishSimple: body.autoPublishSimple === false ? false : undefined,
       });
+      if (record.approvalStatus === "SUBMITTED") await notifyApprovers(pupil.tenantId, pupil.id);
       return NextResponse.json({ record });
     } catch (e) {
       const err = e as Error & { code?: string };

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { notifyApprovers } from "@/lib/notify";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { requirePupilAccess, withAuthz } from "@/lib/authz";
@@ -29,6 +30,7 @@ export async function POST(req: Request) {
     await prisma.recordHistory.create({
       data: { observationId: obs.id, version: 1, snapshotJson: obs, editedById: user.id },
     });
+    await notifyApprovers(pupil.tenantId, pupil.id);
     return NextResponse.json({ observation: obs });
   });
 }

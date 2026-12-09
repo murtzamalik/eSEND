@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { notify } from "@/lib/notify";
 import { getSessionUser, type SessionUser } from "@/lib/auth";
 import { computeAppealDeadline, computeStatutoryDates, createReviewPack, freezePack, refreshContributionStatuses } from "@/lib/reviews";
 import { prisma } from "@/lib/db";
@@ -78,6 +79,7 @@ export async function POST(req: Request) {
       const slots = Array.isArray(body.contributors) ? await Promise.all(body.contributors.map((c: Record<string, unknown>) => contributorData(user, pupil.id, c ?? {}))) : [];
       const pack = await createReviewPack({ pupilId: pupil.id, tenantId: pupil.tenantId, meetingDate, createdById: user.id });
       for (const s of slots) await prisma.reviewContribution.create({ data: { reviewPackId: pack.id, ...s } });
+      await notify(slots.map((s) => s.contributorUserId), "review", "You have been asked to contribute to a review", `/app/pupils/${pupil.id}`);
       await audit(pupil.tenantId, pack.id, "REVIEW_CREATED", { meetingDate, contributors: slots.length });
       return NextResponse.json({ pack });
     }
@@ -108,6 +110,7 @@ export async function POST(req: Request) {
         if (pack.status === "FROZEN") throw new AuthzError("PACK_FROZEN", 409);
         const slot = await contributorData(user, pupil.id, body.contributor ?? {});
         const c = await prisma.reviewContribution.create({ data: { reviewPackId: pack.id, ...slot } });
+        await notify([slot.contributorUserId], "review", "You have been asked to contribute to a review", `/app/pupils/${pupil.id}`);
         return NextResponse.json({ contribution: c });
       }
       case "postpone": {

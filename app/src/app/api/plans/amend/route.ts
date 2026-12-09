@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { notifyPlanChange } from "@/lib/notify";
 import { getSessionUser } from "@/lib/auth";
 import { issueAmendment } from "@/lib/plan-vault";
 import { PlanChangeError } from "@/lib/plan-changes";
@@ -26,6 +27,7 @@ export async function POST(req: Request) {
         authorityRef: cleanText(body.authorityRef, 200) || undefined,
         changes: body.changes,
       });
+      await notifyPlanChange(pupil.id);
       return NextResponse.json({ result });
     } catch (e) {
       const err = e as Error & { code?: string };
