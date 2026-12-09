@@ -34,6 +34,7 @@ import { ReviewsPanel, type ContributorOption } from "@/components/pupils/Review
 import { deliverySetupPrompts, scheduleDiffersFromPlan } from "@/lib/setup-prompts";
 import { CONCERN_LABELS, CONCERN_TYPES, mayRaise } from "@/lib/concerns";
 import type { ExtractedPlan } from "@/lib/ehcp-extract";
+import { mayRateOnScreen } from "@/lib/ratings";
 /* Callers: /app/pupils/[id]. APIs: access panel → /api/pupils/:id/access. User: TA/Teacher visibility + per-pupil parents. */
 
 export default async function PupilPage({ params }: { params: Promise<{ id: string }> }) {
@@ -118,6 +119,29 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
   const outcomeRows = currentPlan ? await prisma.outcome.findMany({ where: { pupilId: id, planVersionId: currentPlan.id } }) : [];
   const outcomeOptions = outcomeRows.map((o) => ({ id: o.id, itemRef: o.itemRef }));
   const isSenco = user.role === "SENCO" && user.organisationId === pupil.tenantId;
+  // G2: progress ratings per outcome. Staff see pending ones too; families and the council see approved ratings only.
+  const ratingRows = outcomeRows.length
+    ? await prisma.outcomeRating.findMany({
+        where: { outcomeId: { in: outcomeRows.map((o) => o.id) }, status: isStaff ? { in: ["SUBMITTED", "APPROVED"] } : "APPROVED" },
+        orderBy: { createdAt: "desc" },
+      })
+    : [];
+  const raters = isStaff && ratingRows.length
+    ? await prisma.user.findMany({ where: { id: { in: [...new Set(ratingRows.map((r) => r.proposedById))] } }, select: { id: true, name: true } })
+    : [];
+  const raterName = new Map(raters.map((u) => [u.id, u.name]));
+  const ratingsFor = (outcomeId: string) =>
+    ratingRows
+      .filter((r) => r.outcomeId === outcomeId)
+      .map((r) => ({
+        id: r.id,
+        rating: r.rating,
+        evidence: r.evidenceRef,
+        status: r.status,
+        createdAt: r.createdAt.toISOString(),
+        by: isStaff ? raterName.get(r.proposedById) ?? null : null,
+      }));
+  const canRate = isStaff && mayRateOnScreen(user.role);
   const markers = currentPlan ? await itemMarkers(currentPlan.id, currentPlan.extractedJson) : { amended: {}, corrected: [] as string[] };
   const markersFor = (ref: string | null) => (ref ? { amended: (markers.amended as Record<string, { at: string; reason: string }>)[ref] ?? null, corrected: markers.corrected.includes(ref) } : undefined);
   const laAmends = Boolean(currentPlan) && (await mayAmendPlans(user));
@@ -233,6 +257,8 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
 
       <OutcomeMeasures
         canEdit={isSenco}
+        canRate={canRate}
+        approvesOwn={isSenco}
         outcomes={outcomeRows.map((o) => ({
           id: o.id,
           itemRef: o.itemRef,
@@ -243,6 +269,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
           evidenceRequired: o.evidenceRequired,
           reviewDate: o.reviewDate?.toISOString() ?? null,
           markers: markersFor(o.itemRef),
+          ratings: ratingsFor(o.id),
         }))}
       />
 

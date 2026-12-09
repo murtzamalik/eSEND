@@ -1,10 +1,10 @@
 import { Card } from "@/components/ui/primitives";
+import { ratingLabel } from "@/lib/ratings";
 
 type Summary = {
   delivery: { delivered: number; notDelivered: { SCHOOL: number; EXTERNAL: number; PUPIL: number; CLOSURE: number }; noRecord: number | null };
   progress: { ref: string; latest: string | null; ratedAt: Date | null; ratings: number }[];
 };
-const nice = (s: string) => s.replace(/_/g, " ").toLowerCase();
 
 /** G3: what was provided, shown separately from how the pupil is progressing. */
 export function DeliveryProgress({ summary }: { summary: Summary }) {
@@ -42,7 +42,7 @@ export function DeliveryProgress({ summary }: { summary: Summary }) {
               <li key={p.ref} className="flex justify-between gap-2">
                 <span className="font-medium">{p.ref}</span>
                 <span className="text-[var(--ink-muted)]">
-                  {p.latest ? `${nice(p.latest)} (${new Date(p.ratedAt!).toLocaleDateString("en-GB")})` : "not rated yet"}
+                  {p.latest ? `${ratingLabel(p.latest)} (${new Date(p.ratedAt!).toLocaleDateString("en-GB")})` : "not rated yet"}
                 </span>
               </li>
             ))}

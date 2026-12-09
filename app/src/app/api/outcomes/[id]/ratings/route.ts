@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { AuthzError, requireOutcomeAccess, withAuthz } from "@/lib/authz";
+import { isRating, MAX_EVIDENCE } from "@/lib/ratings";
+import { writeAudit } from "@/lib/audit";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string }> }) {
   const user = await getSessionUser();
@@ -10,19 +12,23 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string }> 
     const { id } = await ctx.params;
     const { outcome, pupil } = await requireOutcomeAccess(user, id, "record");
     const body = await req.json().catch(() => ({}));
-    if (!body.evidenceRef) return NextResponse.json({ error: "EVIDENCE_REQUIRED" }, { status: 400 });
+    if (!isRating(body.rating)) return NextResponse.json({ error: "INVALID_RATING" }, { status: 400 });
+    const evidence = typeof body.evidenceRef === "string" ? body.evidenceRef.trim() : "";
+    if (!evidence) return NextResponse.json({ error: "EVIDENCE_REQUIRED" }, { status: 400 });
+    if (evidence.length > MAX_EVIDENCE) return NextResponse.json({ error: "EVIDENCE_TOO_LONG" }, { status: 400 });
     // Only the home school's SENCo self-approves.
     const selfApprove = user.role === "SENCO" && user.organisationId === pupil.tenantId;
     const rating = await prisma.outcomeRating.create({
       data: {
         outcomeId: outcome.id,
-        rating: String(body.rating || ""),
-        evidenceRef: String(body.evidenceRef),
+        rating: body.rating,
+        evidenceRef: evidence,
         proposedById: user.id,
         status: selfApprove ? "APPROVED" : "SUBMITTED",
         approvedById: selfApprove ? user.id : null,
       },
     });
+    await writeAudit({ tenantId: pupil.tenantId, actorId: user.id, actorRole: user.role, action: "RATING_CREATED", entityType: "rating", entityId: rating.id, after: { outcomeId: outcome.id, rating: rating.rating, status: rating.status } });
     return NextResponse.json({ rating });
   });
 }

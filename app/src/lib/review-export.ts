@@ -1,4 +1,5 @@
 import { strToU8, zipSync } from "fflate";
+import { ratingLabel } from "./ratings";
 
 /**
  * I5: the circulated (frozen) review pack as a Word document and as an accessible web page that can be
@@ -47,7 +48,7 @@ export function packBlocks(s: Snapshot): Block[] {
   b.push({
     table: {
       headers: ["Ref", "Outcome", "Starting point", "Target", "Latest approved rating"],
-      rows: (s.outcomes ?? []).map((o) => [o.ref, o.wording, o.baseline ?? "", o.target ?? "", o.latestRating ?? "not yet rated"]),
+      rows: (s.outcomes ?? []).map((o) => [o.ref, o.wording, o.baseline ?? "", o.target ?? "", o.latestRating ? ratingLabel(o.latestRating) : "not yet rated"]),
     },
   });
   if (s.observations?.length) {
