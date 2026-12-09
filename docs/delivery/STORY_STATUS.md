@@ -2,7 +2,7 @@
 
 Last updated: 9 December 2026 (fourth pass). Covers all 85 stories in User Stories v3.0 (79 Must, 6 Should).
 
-**How to read this.** "Done" means it is built, wired into the app, and covered by automated tests against an in-memory database (169 tests). Nothing here has been run against a real Postgres database or in a browser with real accounts yet. That is the first thing to do once a database is available (see Q1).
+**How to read this.** "Done" means it is built, wired into the app, and covered by automated tests against an in-memory database (169 tests). It has also been run against a real PostgreSQL 17 database in production mode: 73 of 73 smoke checks passed (see `REAL_DB_TEST.md`). It has not yet been run on the chosen hosting (Q1).
 
 | Status | Count | Meaning |
 |---|---|---|
@@ -39,6 +39,7 @@ Last updated: 9 December 2026 (fourth pass). Covers all 85 stories in User Stori
 | 78ac6dc | Pupil transfer bundle, whole-school export, contract-end deletion |
 | 88b0d52 | Rights at the end of compulsory school age |
 | 319663e | School set-up checklist and provision timetable import |
+| abe16ca | Tested on a real Postgres database (73 of 73 checks); three fixes |
 
 ## Status by story
 
@@ -184,7 +185,7 @@ Last updated: 9 December 2026 (fourth pass). Covers all 85 stories in User Stori
 These are the things I could not decide or build without someone else.
 
 **Infrastructure and access**
-1. **Database and hosting.** Where will this run (provider, UK region), and can we get a staging Postgres? Nothing has been tested against a real database yet.
+1. **Database and hosting.** Where will this run (provider, UK region), and can we get a staging Postgres? It has been tested on a local Postgres (all checks pass), but not yet on the real hosting.
 2. **Email or SMS provider.** Which service sends invites, alerts and review reminders (for example Microsoft 365, SendGrid, GOV.UK Notify)? Everything is already queued in an email outbox; connecting a provider is one small adapter. Until then, links are shown on screen and alerts are in-app.
 3. **GitHub.** Who owns the repository, which branch should this work go to, and can it be made private? (Making it private is something only the owner can do.)
 4. **File storage and virus scanning.** Files go to local disk today. Scanning supports a ClamAV daemon; production refuses every upload until a scanner is configured. Which UK object storage and scanner should be used?
