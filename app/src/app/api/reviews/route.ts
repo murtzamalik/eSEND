@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { notify } from "@/lib/notify";
 import { getSessionUser, type SessionUser } from "@/lib/auth";
-import { computeAppealDeadline, computeStatutoryDates, createReviewPack, freezePack, refreshContributionStatuses } from "@/lib/reviews";
+import { computeAppealDeadline, computeStatutoryDates, createReviewPack, freezePack, refreshContributionStatuses, sendQuestionnaires } from "@/lib/reviews";
 import { prisma } from "@/lib/db";
 import { AuthzError, PROFESSIONAL_ROLES, requirePupilAccess, requireReviewPackAccess, withAuthz } from "@/lib/authz";
 import { isParentPool } from "@/lib/rbac";
@@ -9,7 +9,7 @@ import { writeAudit } from "@/lib/audit";
 import { cleanText } from "@/lib/input";
 import { getSettings } from "@/lib/settings";
 import { asJson, ReviewRuleError, validateMeetingRecord } from "@/lib/review-cycle";
-import { mayAmendPlans } from "@/lib/authz";
+import { mayDecide } from "@/lib/authz";
 
 const REVIEW_ROLES = ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN"];
 const KINDS = ["PARENT", "PUPIL", "SCHOOL", "PROFESSIONAL"];
@@ -81,7 +81,7 @@ export async function GET(req: Request) {
     const attachments = await prisma.attachment.findMany({ where: { pupilId: pupil.id, kind: "REVIEW_CONTRIBUTION", hiddenAt: null } });
     const files: Record<string, { id: string; filename: string }[]> = {};
     for (const a of attachments) if (a.ownerId && ids.has(a.ownerId)) (files[a.ownerId] ??= []).push({ id: a.id, filename: a.filename });
-    const laDecide = la && (await mayAmendPlans(user));
+    const laDecide = la && (await mayDecide(user));
     return NextResponse.json({ packs: visible, lead, files, laDecide });
   });
 }
@@ -109,7 +109,10 @@ export async function POST(req: Request) {
       const pack = await createReviewPack({ pupilId: pupil.id, tenantId: pupil.tenantId, meetingDate, createdById: user.id });
       for (const s of slots) await prisma.reviewContribution.create({ data: { reviewPackId: pack.id, ...s } });
       await notify(slots.map((s) => s.contributorUserId), "review", "You have been asked to contribute to a review", `/app/pupils/${pupil.id}`);
-      await audit(pupil.tenantId, pack.id, "REVIEW_CREATED", { meetingDate, contributors: slots.length });
+      // O4: questionnaires go out with the invitation.
+      const asked = await sendQuestionnaires(pack);
+      await notify(asked, "review", "A short questionnaire for the review is waiting for you", `/app/pupils/${pupil.id}`);
+      await audit(pupil.tenantId, pack.id, "REVIEW_CREATED", { meetingDate, contributors: slots.length, questionnaires: asked.length });
       return NextResponse.json({ pack });
     }
 

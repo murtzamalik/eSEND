@@ -173,10 +173,10 @@ describe("review report and LA decision (O7, O8)", () => {
     expect((await decisionRoute.POST(post({ decision: "MAINTAIN" }), p(id))).status).toBe(403);
     as(u.la2);
     expect((await decisionRoute.POST(post({ decision: "MAINTAIN" }), p(id))).status).toBe(403);
-    db.user.rows.find((x) => x.id === "la1user")!.planAmendAllowed = false;
+    db.user.rows.find((x) => x.id === "la1user")!.planDecideAllowed = false;
     as(u.la1);
     expect((await decisionRoute.POST(post({ decision: "MAINTAIN" }), p(id))).status).toBe(403);
-    db.user.rows.find((x) => x.id === "la1user")!.planAmendAllowed = true;
+    db.user.rows.find((x) => x.id === "la1user")!.planDecideAllowed = true;
     expect((await decisionRoute.POST(post({ decision: "NOPE" }), p(id))).status).toBe(400);
     const res = await decisionRoute.POST(post({ decision: "AMEND", note: "Proposed changes to follow" }), p(id));
     expect(res.status).toBe(200);

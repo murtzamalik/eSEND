@@ -25,6 +25,7 @@ type Snapshot = {
   outstanding?: string[];
   unrecordedSessions?: number;
   attendance?: { percent: number; period: string; source: string } | null;
+  questionnaires?: { title: string; from: string; returnedAt: string | null; helpedBy: string | null; childAgrees?: boolean | null; lines: string[] }[];
 };
 
 const day = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "not set");
@@ -64,6 +65,17 @@ export function packBlocks(s: Snapshot): Block[] {
   if (s.observations?.length) {
     b.push({ h: 2, text: "Approved observations" });
     for (const o of s.observations) b.push({ p: `${day(o.at)}: ${o.body}` });
+  }
+  if (s.questionnaires?.length) {
+    b.push({ h: 2, text: "Questionnaires" });
+    for (const q of s.questionnaires) {
+      b.push({ h: 3, text: `${q.title}: ${q.from}` });
+      if (!q.lines.length) b.push({ p: "Not returned before the pack was circulated." });
+      else {
+        if (q.helpedBy) b.push({ p: `Completed with help from ${q.helpedBy}${q.childAgrees === false ? "; the child did not agree it says what they meant" : q.childAgrees ? "; the child agreed it says what they meant" : ""}.` });
+        b.push({ p: q.lines.join("\n") });
+      }
+    }
   }
   b.push({ h: 2, text: "Contributions" });
   if (!s.contributions?.length) b.push({ p: "No contributions were received before the pack was circulated." });

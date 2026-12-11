@@ -4,6 +4,8 @@ import { prisma } from "./db";
 import { DEFAULTS, getSettings, type Settings } from "./settings";
 import { reasonLabel } from "./delivery-reasons";
 import { deliveryRates } from "./delivery-rate";
+import { ageYears } from "./pupils";
+import { answerLines, VERSION_LABELS, type QuestionnaireVersion } from "./review-questionnaire";
 
 /**
  * Default review timescales. These are placeholders until the statutory settings are agreed (I4, Q13):
@@ -108,6 +110,7 @@ export async function freezePack(packId: string) {
     ...(await assemblePack(pack.pupilId, since)),
     meetingDate: pack.meetingDate,
     attendance: pack.attendanceJson ?? null,
+    questionnaires: await questionnaireSnapshot(pack.id),
     contributions: pack.contributions
       .filter((c) => c.status === "RECEIVED")
       .map((c) => ({ from: c.contributor, kind: c.kind, receivedAt: c.receivedAt, body: c.body })),
@@ -119,6 +122,39 @@ export async function freezePack(packId: string) {
     where: { id: packId },
     data: { status: "FROZEN", frozenAt: new Date(), snapshotJson: snapshot as unknown as Prisma.InputJsonValue },
   });
+}
+
+/**
+ * O4: send the questionnaires with the review invitation: the parent version to each linked parent, the
+ * young person version to a pupil account aged 16 or over (child version if younger), and otherwise one
+ * child version for the school to complete with the child. Returns the accounts to tell.
+ */
+export async function sendQuestionnaires(pack: { id: string; pupilId: string; tenantId: string }) {
+  const pupil = await prisma.pupil.findUniqueOrThrow({ where: { id: pack.pupilId } });
+  const links = await prisma.parentPupilLink.findMany({ where: { pupilId: pupil.id } });
+  const users = links.length ? await prisma.user.findMany({ where: { id: { in: links.map((l) => l.parentUserId) }, accessRevokedAt: null } }) : [];
+  const age = pupil.dateOfBirth ? ageYears(pupil.dateOfBirth) : 0;
+  const rows: { version: QuestionnaireVersion; respondentUserId: string | null; respondentLabel: string }[] = [];
+  for (const u of users) {
+    if (u.role === "PUPIL") rows.push({ version: age >= 16 ? "YOUNG_PERSON" : "CHILD", respondentUserId: u.id, respondentLabel: u.name });
+    else if (u.role === "PARENT") rows.push({ version: "PARENT", respondentUserId: u.id, respondentLabel: u.name });
+  }
+  if (!rows.some((r) => r.version !== "PARENT")) rows.push({ version: age >= 16 ? "YOUNG_PERSON" : "CHILD", respondentUserId: null, respondentLabel: `${pupil.preferredName || pupil.legalName} (with school staff)` });
+  for (const r of rows) await prisma.reviewQuestionnaire.create({ data: { reviewPackId: pack.id, pupilId: pupil.id, tenantId: pack.tenantId, status: "SENT", ...r } });
+  return rows.map((r) => r.respondentUserId).filter((x): x is string => Boolean(x));
+}
+
+/** Questionnaire answers for the pack, attributed (O4). */
+async function questionnaireSnapshot(packId: string) {
+  const qs = await prisma.reviewQuestionnaire.findMany({ where: { reviewPackId: packId } });
+  return qs.map((q) => ({
+    title: VERSION_LABELS[q.version as QuestionnaireVersion] ?? q.version,
+    from: q.respondentLabel,
+    returnedAt: q.returnedAt,
+    helpedBy: q.helpedBy,
+    childAgrees: q.childAgrees,
+    lines: q.status === "RETURNED" && q.answersJson ? answerLines(q.version as QuestionnaireVersion, q.answersJson as Record<string, string | number>) : [],
+  }));
 }
 
 /** Mark contributions past their deadline as overdue (I7). */

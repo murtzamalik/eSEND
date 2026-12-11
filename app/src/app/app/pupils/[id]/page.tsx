@@ -9,6 +9,7 @@ import { homeForRole } from "@/lib/nav";
 import { displayName } from "@/lib/pupils";
 import { AccessDenied } from "@/components/ui/AccessDenied";
 import { PupilIdentityCard } from "@/components/pupils/PupilIdentity";
+import { AddressPanel } from "@/components/pupils/AddressPanel";
 import { PupilAccessPanel } from "@/components/pupils/PupilAccessPanel";
 import { Badge, Card } from "@/components/ui/primitives";
 import { PupilActions } from "./ui";
@@ -34,6 +35,7 @@ import { DeliveryRates } from "@/components/pupils/DeliveryRates";
 import { PlanAmendmentEditor } from "@/components/pupils/PlanAmendmentEditor";
 import { itemMarkers } from "@/lib/plan-changes";
 import { ReviewsPanel, type ContributorOption } from "@/components/pupils/ReviewsPanel";
+import { QuestionnairesPanel } from "@/components/pupils/QuestionnairesPanel";
 import { deliverySetupPrompts, scheduleDiffersFromPlan } from "@/lib/setup-prompts";
 import { CONCERN_LABELS, CONCERN_TYPES, mayRaise } from "@/lib/concerns";
 import type { ExtractedPlan } from "@/lib/ehcp-extract";
@@ -185,6 +187,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
       </div>
 
       <PupilIdentityCard pupil={pupil} />
+      {user.role !== "PUPIL" && <AddressPanel pupilId={id} />}
       <AboutMe pupilId={id} canEdit={user.role === "SENCO" && user.organisationId === pupil.tenantId} />
 
       <PlanVersions
@@ -322,6 +325,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
           provision: provisions.filter((p) => !p.isSchoolOnly).map((p) => ({ ref: p.itemRef, wording: p.wordingAsIssued })),
         }}
       />
+      <QuestionnairesPanel pupilId={id} />
 
       {showActions && (
         <PupilActions

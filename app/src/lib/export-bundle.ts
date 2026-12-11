@@ -40,7 +40,10 @@ export function isRestrictedRow(t: string, r: Row) {
 }
 
 async function pupilFiles(pupilId: string, prefix: string, files: Record<string, Uint8Array>, people: Set<string>, opts: { withholdRestricted?: boolean; withheld?: Record<string, number> } = {}) {
-  const pupil = await prisma.pupil.findUniqueOrThrow({ where: { id: pupilId } });
+  const row = await prisma.pupil.findUniqueOrThrow({ where: { id: pupilId } });
+  // Q3: a restricted address goes with restricted content, so a transfer leaves it out unless included.
+  const pupil = opts.withholdRestricted && row.addressRestricted ? { ...row, address: row.address ? "Restricted address (withheld)" : null } : row;
+  if (opts.withheld && pupil !== row && row.address) opts.withheld.address = 1;
   files[`${prefix}pupil.json`] = strToU8(JSON.stringify(pupil, null, 2));
   const counts: Record<string, number> = {};
   const data: Record<string, Row[]> = {};

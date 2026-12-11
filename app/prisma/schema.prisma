@@ -132,6 +132,9 @@ model User {
   restrictedSections         Json?
   /// J6: for LA users, whether they may draft and issue plan amendments. LA admins grant and withdraw it.
   planAmendAllowed           Boolean            @default(true)
+  /// V11 (part): for LA users, whether they may record LA decisions (after a review, and later on requests).
+  /// Granted and withdrawn by the LA admin separately from amend.
+  planDecideAllowed          Boolean            @default(true)
   /// R1: named designated safeguarding lead (or deputy) at their school. Safeguarding concerns route to them
   /// and only they read restricted safeguarding (S4) content.
   designatedSafeguardingLead Boolean            @default(false)
@@ -196,6 +199,11 @@ model Pupil {
   rightsHolder       String?
   rightsDecidedAt    DateTime?
   rightsDecisionJson Json?
+  /// Q3: home address. When addressRestricted is set (S5, restricted location), only the school's
+  /// safeguarding leads, SENCo and headteacher see it; everyone else sees "Restricted address".
+  address            String?
+  addressRestricted  Boolean            @default(false)
+  addressUpdatedAt   DateTime?
   createdAt          DateTime           @default(now())
   updatedAt          DateTime           @updatedAt
   assignments        PupilAssignment[]
@@ -847,4 +855,28 @@ model DisposalRequest {
   createdAt     DateTime  @default(now())
 
   @@index([tenantId, status])
+}
+
+/// O4: a short questionnaire sent with a review invitation (parent, young person or child version).
+/// Answers go into the review pack, attributed. The child version can be filled in with an adult's help.
+model ReviewQuestionnaire {
+  id               String    @id @default(cuid())
+  reviewPackId     String
+  pupilId          String
+  tenantId         String
+  /// PARENT, YOUNG_PERSON or CHILD.
+  version          String
+  /// The account it was sent to (a parent or the young person), if any. Null for a child version the school completes with the child.
+  respondentUserId String?
+  respondentLabel  String
+  status           String    @default("SENT")
+  answersJson      Json?
+  /// Child version: who helped and whether the child agrees this is what they meant.
+  helpedBy         String?
+  childAgrees      Boolean?
+  submittedById    String?
+  sentAt           DateTime  @default(now())
+  returnedAt       DateTime?
+
+  @@index([reviewPackId])
 }

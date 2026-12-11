@@ -2,7 +2,7 @@ import { isAfter } from "date-fns";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import type { SessionUser } from "./auth";
-import { AuthzError, mayAmendPlans, requireReviewPackAccess } from "./authz";
+import { AuthzError, mayDecide, requireReviewPackAccess } from "./authz";
 import { cleanText } from "./input";
 import { writeAudit } from "./audit";
 import { notify } from "./notify";
@@ -11,7 +11,7 @@ import { RECOMMENDATIONS, type MeetingRecord, type Recommendation } from "./revi
 
 /**
  * O8: the LA's decision after an annual review. Only LA officers with decision rights for the pupil's LA
- * may record it (until a separate Decide permission exists (V11), the LA admin's amend grant stands in).
+ * may record it: the Decide permission, granted by the LA admin separately from Amend (V11).
  *  - maintain and cease carry appeal rights, so the neutral appeal date is shown from the letter date;
  *  - amend opens an amendment draft for the LA, seeded with the changes the review proposed;
  *  - cease is recorded; the ceasing process itself (P4) is the LA's own until it is built.
@@ -19,7 +19,7 @@ import { RECOMMENDATIONS, type MeetingRecord, type Recommendation } from "./revi
  */
 export async function recordLaDecision(user: SessionUser, packId: string, body: Record<string, unknown>) {
   if (user.role !== "LA_USER" && user.role !== "LA_ADMIN") throw new AuthzError("FORBIDDEN", 403);
-  if (!(await mayAmendPlans(user))) throw new AuthzError("DECIDE_FORBIDDEN", 403);
+  if (!(await mayDecide(user))) throw new AuthzError("DECIDE_FORBIDDEN", 403);
   const { pack, pupil } = await requireReviewPackAccess(user, packId, "plan");
   if (!pack.heldAt || !pack.meetingRecordJson) throw new AuthzError("MEETING_NOT_RECORDED", 409);
   if (pack.laDecision) throw new AuthzError("ALREADY_DECIDED", 409);
