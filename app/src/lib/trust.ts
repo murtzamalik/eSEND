@@ -89,6 +89,8 @@ export async function recordConsent(params: {
   purpose: string;
   granted: boolean;
   recordedById: string;
+  method?: string | null;
+  evidenceNote?: string | null;
 }) {
   return prisma.consentRecord.create({
     data: {

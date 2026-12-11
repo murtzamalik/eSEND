@@ -11,17 +11,18 @@ export const ALERT_KINDS = {
   concern: "Concerns raised",
   decision: "Decisions issued about a plan",
   statutory: "Statutory dates passed or close",
+  request: "Requests for assessment",
 } as const;
 /** Besides the kinds above, `email: false` in a person's preferences stops alert emails but keeps in-app alerts. */
 export type AlertKind = keyof typeof ALERT_KINDS;
-export const DEFAULT_PREFERENCES: Record<AlertKind, boolean> = { approval: true, overdue: true, review: true, planVersion: true, concern: true, decision: true, statutory: true };
+export const DEFAULT_PREFERENCES: Record<AlertKind, boolean> = { approval: true, overdue: true, review: true, planVersion: true, concern: true, decision: true, statutory: true, request: true };
 
 /**
  * S1: urgent alerts are emailed straight away. The rest are emailed straight away only to people who chose
  * that (`emailEach: true`); otherwise they wait for the weekly digest. Families have no digest, so they
  * keep getting each email. Safeguarding alerts cannot be switched off.
  */
-export const URGENT_KINDS = new Set<string>(["safeguarding", "decision", "statutory", "planVersion", "review"]);
+export const URGENT_KINDS = new Set<string>(["safeguarding", "decision", "statutory", "planVersion", "review", "request"]);
 export type NotifyKind = AlertKind | "safeguarding";
 
 /**

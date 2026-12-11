@@ -8,7 +8,7 @@ import { DECISION_RIGHTS, OUTCOME_PROGRESS, PROVISION_EFFECTIVE, RECOMMENDATION_
  * content comes only from the frozen snapshot, so every copy matches what was circulated.
  * Accessibility: real headings in order, a document language, table header rows that repeat, no text in images.
  */
-type Block = { h: 1 | 2 | 3; text: string } | { p: string } | { table: { headers: string[]; rows: string[][] } };
+export type Block = { h: 1 | 2 | 3; text: string } | { p: string } | { table: { headers: string[]; rows: string[][] } };
 
 type Snapshot = {
   pupil?: { name?: string; yearGroup?: string | null };

@@ -59,6 +59,10 @@ async function purgePupil(pupilId: string) {
     n("reviewContribution", await tx.reviewContribution.deleteMany({ where: { reviewPackId: { in: ids(packs) } } }));
     n("reviewQuestionnaire", await tx.reviewQuestionnaire.deleteMany({ where: { pupilId } }));
     n("councilEvent", await tx.councilEvent.deleteMany({ where: { pupilId } }));
+    n("assessmentRequest", await tx.assessmentRequest.deleteMany({ where: { pupilId } }));
+    n("sendCase", await tx.sendCase.deleteMany({ where: { pupilId } }));
+    n("graduatedCycle", await tx.graduatedCycle.deleteMany({ where: { pupilId } }));
+    n("familyView", await tx.familyView.deleteMany({ where: { pupilId } }));
     n("planAmendment", await tx.planAmendment.deleteMany({ where: { planVersionId: { in: ids(plans) } } }));
     n("attachment", await tx.attachment.deleteMany({ where: { pupilId } }));
     n("deliveryRecord", await tx.deliveryRecord.deleteMany({ where: { pupilId } }));

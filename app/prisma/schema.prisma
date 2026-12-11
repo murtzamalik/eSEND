@@ -624,6 +624,9 @@ model ConsentRecord {
   grantedAt    DateTime?
   withdrawnAt  DateTime?
   recordedById String
+  /// T6: how it was given (ONLINE or PAPER) and, for paper, what evidence was seen (a scan, a signed form).
+  method       String?
+  evidenceNote String?
 }
 
 model RetentionPolicy {
@@ -903,4 +906,118 @@ model CouncilEvent {
 
   @@index([pupilId])
   @@index([laId, kind])
+}
+
+/// T1: one child, one case. Carries the request journey; existing pupils and plans attach without change.
+model SendCase {
+  id          String   @id @default(cuid())
+  pupilId     String   @unique
+  tenantId    String
+  /// Brief 7.2: READINESS_DRAFT, REFERRAL, SUBMITTED, SUBMITTED_EXTERNAL, INFO_NEEDED, CONSIDERING,
+  /// NOT_ASSESSING, ASSESSING, DECISION_TO_ISSUE, NOT_ISSUING, DRAFT_PLAN, CONSULTATION, FINAL_ISSUED,
+  /// APPEAL_FLAG, PAUSED, WITHDRAWN
+  status      String   @default("READINESS_DRAFT")
+  /// [{ status, at, byUserId, reason }]
+  historyJson Json?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+/// T2: one assess, plan, do, review cycle of the graduated approach (APP-08).
+model GraduatedCycle {
+  id                String    @id @default(cuid())
+  pupilId           String
+  tenantId          String
+  cycleNumber       Int
+  startDate         DateTime
+  reviewDate        DateTime?
+  /// DRAFT or REVIEWED
+  status            String    @default("DRAFT")
+  needsSummary      String?
+  /// [{ name, score, date, by }]
+  assessmentsJson   Json?
+  outcomes          String?
+  /// [{ what, who, frequency, groupSize, weeks, cost }]
+  provisionJson     Json?
+  entryData         String?
+  exitData          String?
+  childView         String?
+  parentView        String?
+  reviewNotes       String?
+  /// CONTINUE | ADJUST | REQUEST_ASSESSMENT | STEP_DOWN
+  nextStep          String?
+  /// [{ userId, name, role, at, text }]: class teachers and TAs adding what they saw
+  contributionsJson Json?
+  createdById       String
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([pupilId])
+}
+
+/// T5: views given once and reused (APP-06 parent, APP-07 young person). The child's views reuse About Me.
+model FamilyView {
+  id           String   @id @default(cuid())
+  pupilId      String
+  tenantId     String
+  /// PARENT | YOUNG_PERSON
+  kind         String
+  authorUserId String
+  authorLabel  String
+  /// { section id: text }
+  answersJson  Json
+  updatedAt    DateTime @updatedAt
+  createdAt    DateTime @default(now())
+
+  @@unique([pupilId, kind, authorUserId])
+}
+
+/// T7 to T15: a request for an EHC needs assessment, built in eSEND and sent to the LA.
+model AssessmentRequest {
+  id                     String    @id @default(cuid())
+  caseId                 String
+  pupilId                String
+  tenantId               String
+  /// R1 parent, R2 young person, R3 representative, R4 school or college, R5 early years, R9 detained
+  route                  String
+  /// DRAFT | SUBMITTED | WITHDRAWN
+  status                 String    @default("DRAFT")
+  requesterUserId        String
+  /// T9: the parent this was submitted for; they stay the rights-holder
+  onBehalfOfUserId       String?
+  /// R3: the authority (deputyship, LPA) and the evidence of it
+  authorityText          String?
+  /// { section id: text }
+  sectionsJson           Json?
+  /// [user ids] invited to write the request with the requester (INIT-07)
+  coAuthorIdsJson        Json?
+  /// T8 (R4, R5): was the family told, when, and their view: AGREES | DISAGREES | NOT_ASKED
+  familyInformed         Boolean?
+  familyInformedAt       DateTime?
+  familyView             String?
+  /// T11: requester's own ticks for evidence held outside eSEND: { item key: { status, owner, due, note } }
+  evidenceJson           Json?
+  laId                   String?
+  laName                 String?
+  /// X5 mode when submitted
+  laMode                 String?
+  /// T14: proof of submission
+  submittedAt            DateTime?
+  submittedById          String?
+  channel                String?
+  recipient              String?
+  reference              String?
+  deliveryNote           String?
+  acknowledgedAt         DateTime?
+  decisionDueBy          DateTime?
+  chasePromptedAt        DateTime?
+  week6PromptedAt        DateTime?
+  /// T18: other cases that look like the same child
+  possibleDuplicatesJson Json?
+  withdrawnAt            DateTime?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  @@index([pupilId])
+  @@index([status, submittedAt])
 }

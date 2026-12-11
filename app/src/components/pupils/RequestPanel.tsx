@@ -1,0 +1,443 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Badge, Button, Card } from "@/components/ui/primitives";
+import { CHANNELS, CHANNEL_LABELS, REQUEST_CONSENT_PURPOSES, ROUTE_INFO, VIEW_SECTIONS, routeSections, type ReadinessItem, type RequestRoute } from "@/lib/request-rules";
+
+type Prompt = { kind: string; text: string; message?: string };
+type Req = {
+  id: string;
+  route: RequestRoute;
+  status: string;
+  editable: boolean;
+  mine: boolean;
+  onBehalfOfUserId: string | null;
+  sectionsJson: Record<string, string> | null;
+  familyInformed: boolean | null;
+  familyInformedAt: string | null;
+  familyView: string | null;
+  laName: string | null;
+  submittedAt: string | null;
+  channel: string | null;
+  recipient: string | null;
+  reference: string | null;
+  acknowledgedAt: string | null;
+  decisionDueBy: string | null;
+  possibleDuplicatesJson: { pupilId: string; why: string[] }[] | null;
+  tracker: { stage: string; plain: string; who: string; next: { label: string; due: string | null } | null; prompts: Prompt[] };
+  readiness: ReadinessItem[] | null;
+};
+type Person = { id: string; name: string; role: string };
+type Data = { case: { status: string } | null; requests: Req[]; routes: RequestRoute[]; mode: string; family: Person[]; invitable: Person[] };
+
+const field = "w-full rounded-md border border-[var(--line)] bg-white px-2 py-1 text-sm";
+const day = (d: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "");
+
+/** Epic T: the request for an EHC needs assessment, its tracker, and the views and consent it uses. */
+export function RequestPanel({ pupilId, isFamily, isStaffLead }: { pupilId: string; isFamily: boolean; isStaffLead: boolean }) {
+  const [d, setD] = useState<Data | null>(null);
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    const r = await fetch(`/api/requests?pupilId=${pupilId}`);
+    if (r.ok) setD(await r.json());
+  }, [pupilId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  async function act(body: Record<string, unknown>, ok: string | null) {
+    setMsg(null);
+    const r = await fetch("/api/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (ok || !r.ok) setMsg(r.ok ? ok : j.error === "REQUEST_EXISTS" ? "There is already an open request for this child; it is shown below." : `Could not do that (${j.error ?? r.status}).`);
+    void load();
+    return r.ok;
+  }
+
+  if (!d || (!d.requests.length && !d.routes.length)) return null;
+  const open = d.requests.find((r) => r.status !== "WITHDRAWN");
+  return (
+    <section className="space-y-3">
+      <h2 className="font-display text-lg font-semibold">Request for an EHC needs assessment</h2>
+      {msg && <p className="text-sm text-[var(--ink-muted)]" role="status">{msg}</p>}
+      {d.requests.map((r) => (
+        <RequestCard key={r.id} r={r} d={d} act={act} />
+      ))}
+      {!open && d.routes.length > 0 && d.case?.status !== "FINAL_ISSUED" && <StartRequest d={d} staff={!isFamily} act={(b) => act({ action: "create", pupilId, ...b }, "Draft started. It saves as you type.")} />}
+      {(isFamily || isStaffLead) && d.routes.length > 0 && d.case?.status !== "FINAL_ISSUED" && (
+        <>
+          {isFamily && <ViewsForm pupilId={pupilId} />}
+          <RequestConsent pupilId={pupilId} isFamily={isFamily} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function StartRequest({ d, staff, act }: { d: Data; staff: boolean; act: (b: Record<string, unknown>) => Promise<boolean> }) {
+  const [route, setRoute] = useState<RequestRoute>(d.routes[0]);
+  const [onBehalf, setOnBehalf] = useState("");
+  const [authority, setAuthority] = useState("");
+  const needsBehalf = staff && (route === "R1" || route === "R2");
+  return (
+    <Card className="space-y-2 p-4 text-sm">
+      <p>Start a request. Nothing is sent until you choose to send it, and missing evidence never stops a request.</p>
+      <select className={field} value={route} onChange={(e) => setRoute(e.target.value as RequestRoute)} aria-label="Route">
+        {d.routes.map((r) => (
+          <option key={r} value={r}>
+            {ROUTE_INFO[r].label}: {ROUTE_INFO[r].who}
+          </option>
+        ))}
+      </select>
+      <p className="text-[var(--ink-muted)]">{ROUTE_INFO[route].legal}</p>
+      {needsBehalf && (
+        <label className="block">
+          On behalf of (they stay the person with the right to request)
+          <select className={field} value={onBehalf} onChange={(e) => setOnBehalf(e.target.value)}>
+            <option value="">Choose…</option>
+            {d.family.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.name}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {route === "R3" && (
+        <label className="block">
+          Your authority to act (deputyship, lasting power of attorney) and the evidence you hold
+          <textarea className={field} rows={2} value={authority} onChange={(e) => setAuthority(e.target.value)} />
+        </label>
+      )}
+      <Button size="sm" onClick={() => void act({ route, ...(onBehalf ? { onBehalfOfUserId: onBehalf } : {}), ...(authority ? { authorityText: authority } : {}) })}>
+        Start a draft
+      </Button>
+    </Card>
+  );
+}
+
+function RequestCard({ r, d, act }: { r: Req; d: Data; act: (b: Record<string, unknown>, ok: string | null) => Promise<boolean> }) {
+  const [sections, setSections] = useState<Record<string, string>>(r.sectionsJson ?? {});
+  const [saved, setSaved] = useState<string | null>(null);
+  const dirty = useRef(false);
+  const latest = useRef({ sections, act });
+  latest.current = { sections, act };
+  // INIT-07: autosave at least every 30 seconds while editing (every 15 here), and when leaving a box.
+  useEffect(() => {
+    if (!r.editable) return;
+    const t = setInterval(() => {
+      if (!dirty.current) return;
+      dirty.current = false;
+      void latest.current.act({ action: "save", id: r.id, sections: latest.current.sections }, null).then((ok) => ok && setSaved(new Date().toLocaleTimeString("en-GB")));
+    }, 15000);
+    return () => clearInterval(t);
+  }, [r.editable, r.id]);
+  const t = r.tracker;
+  return (
+    <Card className="space-y-3 p-4 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <strong>{ROUTE_INFO[r.route].label}</strong>
+        <Badge tone={r.status === "SUBMITTED" ? "info" : r.status === "WITHDRAWN" ? "neutral" : "warn"}>{t.stage}</Badge>
+      </div>
+      <div className="rounded-md bg-[var(--surface-2,#f5f5f4)] p-2">
+        <p>{t.plain}</p>
+        <p className="text-[var(--ink-muted)]">
+          Who is doing what: {t.who}.{t.next ? ` Next: ${t.next.label}${t.next.due ? ` by ${day(t.next.due)}` : ""}.` : ""}
+        </p>
+        {r.submittedAt && (
+          <p className="text-[var(--ink-muted)]">
+            Sent {day(r.submittedAt)} {r.channel ? `(${CHANNEL_LABELS[r.channel as keyof typeof CHANNEL_LABELS] ?? r.channel})` : ""} to {r.recipient}
+            {r.reference ? `, reference ${r.reference}` : ""}. {r.acknowledgedAt ? `Acknowledged ${day(r.acknowledgedAt)}.` : "No acknowledgement recorded yet."}
+          </p>
+        )}
+      </div>
+      {t.prompts.map((p) => (
+        <div key={p.kind} className="space-y-1 rounded-md border border-[var(--line)] p-2">
+          <p>{p.text}</p>
+          {p.message && <pre className="whitespace-pre-wrap rounded bg-white p-2 text-xs">{p.message}</pre>}
+        </div>
+      ))}
+      {r.possibleDuplicatesJson && r.possibleDuplicatesJson.length > 0 && (
+        <p className="text-[var(--ink-muted)]">Possible duplicate records in this council area: {r.possibleDuplicatesJson.map((x) => x.why.join(", ")).join("; ")}. Check before sending.</p>
+      )}
+      {r.editable && (
+        <div className="space-y-2">
+          {routeSections(r.route).map((s) => (
+            <label key={s.id} className="block">
+              {s.text}
+              {s.required ? " (needed)" : ""}
+              <textarea
+                className={field}
+                rows={3}
+                value={sections[s.id] ?? ""}
+                onChange={(e) => {
+                  dirty.current = true;
+                  setSections({ ...sections, [s.id]: e.target.value });
+                }}
+                onBlur={() => {
+                  if (!dirty.current) return;
+                  dirty.current = false;
+                  void act({ action: "save", id: r.id, sections }, null).then((ok) => ok && setSaved(new Date().toLocaleTimeString("en-GB")));
+                }}
+              />
+            </label>
+          ))}
+          {saved && <p className="text-xs text-[var(--ink-muted)]">Saved at {saved}.</p>}
+          {(r.route === "R4" || r.route === "R5") && <FamilyInformed r={r} act={act} />}
+          {r.mine && d.invitable.length > 0 && <Invite r={r} people={d.invitable} act={act} />}
+        </div>
+      )}
+      {r.readiness && <Readiness r={r} act={act} />}
+      {(r.editable || r.status !== "DRAFT") && (
+        <p className="flex flex-wrap gap-3 text-xs">
+          <span>Request pack:</span>
+          <a className="underline" href={`/api/requests/${r.id}/pack?format=html`} target="_blank" rel="noopener">Print or PDF</a>
+          <a className="underline" href={`/api/requests/${r.id}/pack?format=docx`}>Word</a>
+          <a className="underline" href={`/api/requests/${r.id}/pack?format=manifest`} target="_blank" rel="noopener">Manifest</a>
+        </p>
+      )}
+      {r.editable && <Submit r={r} mode={d.mode} act={act} />}
+      {r.status === "SUBMITTED" && !r.acknowledgedAt && (r.mine || r.editable) && (
+        <Button size="sm" variant="secondary" onClick={() => void act({ action: "acknowledge", id: r.id }, "Acknowledgement recorded (reported by you).")}>
+          The council has acknowledged it
+        </Button>
+      )}
+      {r.status !== "WITHDRAWN" && r.mine && (
+        <Button size="sm" variant="ghost" onClick={() => void act({ action: "withdraw", id: r.id }, "Request withdrawn. The record is kept.")}>
+          Withdraw this request
+        </Button>
+      )}
+    </Card>
+  );
+}
+
+function FamilyInformed({ r, act }: { r: Req; act: (b: Record<string, unknown>, ok: string | null) => Promise<boolean> }) {
+  const [informed, setInformed] = useState(r.familyInformed ?? false);
+  const [at, setAt] = useState(r.familyInformedAt?.slice(0, 10) ?? "");
+  const [view, setView] = useState(r.familyView ?? "NOT_ASKED");
+  return (
+    <fieldset className="space-y-1 rounded-md border border-[var(--line)] p-2">
+      <legend className="font-medium">The family&apos;s view (does not stop the request)</legend>
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={informed} onChange={(e) => setInformed(e.target.checked)} /> The parent or young person has been told
+      </label>
+      <input type="date" className={field} value={at} onChange={(e) => setAt(e.target.value)} aria-label="Date told" />
+      <select className={field} value={view} onChange={(e) => setView(e.target.value)} aria-label="Their view">
+        <option value="AGREES">They agree</option>
+        <option value="DISAGREES">They do not agree (the council will be told)</option>
+        <option value="NOT_ASKED">Not yet asked</option>
+      </select>
+      <Button size="sm" variant="secondary" onClick={() => void act({ action: "save", id: r.id, familyInformed: informed, ...(at ? { familyInformedAt: at } : {}), familyView: view }, "Family's view saved.")}>
+        Save
+      </Button>
+    </fieldset>
+  );
+}
+
+function Invite({ r, people, act }: { r: Req; people: Person[]; act: (b: Record<string, unknown>, ok: string | null) => Promise<boolean> }) {
+  const [who, setWho] = useState("");
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <select className="rounded-md border border-[var(--line)] bg-white px-2 py-1" value={who} onChange={(e) => setWho(e.target.value)} aria-label="Invite to help write">
+        <option value="">Invite someone to help write it…</option>
+        {people.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name}
+          </option>
+        ))}
+      </select>
+      <Button size="sm" variant="secondary" disabled={!who} onClick={() => void act({ action: "invite", id: r.id, userId: who }, "Invitation sent.")}>
+        Invite
+      </Button>
+    </div>
+  );
+}
+
+const STATUS_LABEL: Record<string, string> = { PRESENT: "Ready", MISSING: "Missing", HELD_ELSEWHERE: "Held elsewhere", NOT_APPLICABLE: "Not applicable" };
+
+function Readiness({ r, act }: { r: Req; act: (b: Record<string, unknown>, ok: string | null) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const items = r.readiness ?? [];
+  const missing = items.filter((i) => i.level === "EXPECTED" && i.status === "MISSING").length;
+  return (
+    <div className="space-y-1">
+      <button type="button" className="text-left underline" onClick={() => setOpen(!open)}>
+        Readiness check: {missing ? `${missing} usually expected item${missing === 1 ? "" : "s"} missing` : "everything usually expected is ready"}. This is advice only.
+      </button>
+      {open && (
+        <table className="w-full text-xs">
+          <thead>
+            <tr>
+              <th scope="col" className="text-left">Item</th>
+              <th scope="col" className="text-left">Who</th>
+              <th scope="col" className="text-left">Status</th>
+            </tr>
+          </thead>
+          <tbody>
+            {items.map((i) => (
+              <tr key={i.key}>
+                <th scope="row" className="py-1 text-left font-normal">
+                  {i.label}
+                  {i.level === "IF_APPLICABLE" ? " (if it applies)" : ""}
+                  {i.note ? <span className="block text-[var(--ink-muted)]">{i.note}</span> : null}
+                </th>
+                <td>{i.owner}</td>
+                <td>
+                  {r.editable && !(i.auto && i.status === "PRESENT") ? (
+                    <select
+                      className="rounded border border-[var(--line)] bg-white"
+                      value={i.status}
+                      onChange={(e) => void act({ action: "save", id: r.id, evidence: { [i.key]: { status: e.target.value } } }, null)}
+                      aria-label={`Status of ${i.label}`}
+                    >
+                      {(i.auto ? ["MISSING", "HELD_ELSEWHERE", "NOT_APPLICABLE"] : ["MISSING", "PRESENT", "HELD_ELSEWHERE", "NOT_APPLICABLE"]).map((s) => (
+                        <option key={s} value={s}>
+                          {STATUS_LABEL[s]}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    STATUS_LABEL[i.status]
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </div>
+  );
+}
+
+function Submit({ r, mode, act }: { r: Req; mode: string; act: (b: Record<string, unknown>, ok: string | null) => Promise<boolean> }) {
+  const [open, setOpen] = useState(false);
+  const [confirm, setConfirm] = useState(false);
+  const native = mode === "NATIVE";
+  const [channel, setChannel] = useState(native ? "ESEND" : "SECURE_EMAIL");
+  const [recipient, setRecipient] = useState("");
+  const [sentAt, setSentAt] = useState("");
+  const [reference, setReference] = useState("");
+  if (!open) return <Button size="sm" onClick={() => setOpen(true)}>{native ? "Send the request" : "Record that the request was sent"}</Button>;
+  const external = channel !== "ESEND";
+  return (
+    <div className="space-y-2 rounded-md border border-[var(--line)] p-2">
+      {native ? (
+        <p>This sends the request pack (open it above to see exactly what is included) to {r.laName ?? "the council"} through eSEND. The council&apos;s 6 weeks start from today.</p>
+      ) : (
+        <p>{r.laName ?? "This council"} does not receive requests through eSEND. Send the request pack (Print or PDF, or Word, above) by the council&apos;s own route, then record it here so the dates can be tracked. Do not send it by ordinary unencrypted email.</p>
+      )}
+      {!native && (
+        <>
+          <select className={field} value={channel} onChange={(e) => setChannel(e.target.value)} aria-label="How it was sent">
+            {CHANNELS.filter((c) => c !== "ESEND").map((c) => (
+              <option key={c} value={c}>
+                {CHANNEL_LABELS[c]}
+              </option>
+            ))}
+          </select>
+          <input className={field} placeholder="Sent to (team name and address or email)" value={recipient} onChange={(e) => setRecipient(e.target.value)} />
+          <input className={field} type="date" value={sentAt} onChange={(e) => setSentAt(e.target.value)} aria-label="Date sent" />
+          <input className={field} placeholder={channel === "POST" ? "Tracking reference (needed)" : "Reference or receipt number (if any)"} value={reference} onChange={(e) => setReference(e.target.value)} />
+        </>
+      )}
+      <label className="flex items-center gap-2">
+        <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} /> I have checked the pack and who it goes to
+      </label>
+      <div className="flex gap-2">
+        <Button
+          size="sm"
+          disabled={!confirm}
+          onClick={() => void act({ action: "submit", id: r.id, confirm: true, ...(external ? { channel, recipient, reference, ...(sentAt ? { sentAt } : {}) } : {}) }, native ? "Request sent to the council." : "Sending recorded.")}
+        >
+          {native ? "Send now" : "Record it"}
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+      </div>
+    </div>
+  );
+}
+
+function ViewsForm({ pupilId }: { pupilId: string }) {
+  const [kind, setKind] = useState<"PARENT" | "YOUNG_PERSON" | null>(null);
+  const [answers, setAnswers] = useState<Record<string, string>>({});
+  const [open, setOpen] = useState(false);
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => {
+    void (async () => {
+      const r = await fetch(`/api/pupils/${pupilId}/views`);
+      if (!r.ok) return;
+      const j = await r.json();
+      setKind(j.kind);
+      const mine = j.views[0];
+      if (mine) setAnswers(mine.answersJson);
+    })();
+  }, [pupilId]);
+  if (!kind) return null;
+  async function save() {
+    const r = await fetch(`/api/pupils/${pupilId}/views`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ answers }) });
+    setMsg(r.ok ? "Your views are saved. They are used for the request and later for the plan, so you only tell them once." : "Could not save. Please write at least one answer.");
+  }
+  return (
+    <Card className="space-y-2 p-4 text-sm">
+      <div className="flex items-center justify-between">
+        <strong>{kind === "PARENT" ? "Your views as a parent or carer" : "Your views"}</strong>
+        <Button size="sm" variant="secondary" onClick={() => setOpen(!open)}>{open ? "Close" : Object.keys(answers).length ? "Change" : "Give your views"}</Button>
+      </div>
+      {open &&
+        VIEW_SECTIONS[kind].map((s) => (
+          <label key={s.id} className="block">
+            {s.text}
+            <textarea className={field} rows={2} value={answers[s.id] ?? ""} onChange={(e) => setAnswers({ ...answers, [s.id]: e.target.value })} />
+          </label>
+        ))}
+      {open && <Button size="sm" onClick={() => void save()}>Save my views</Button>}
+      {msg && <p className="text-[var(--ink-muted)]">{msg}</p>}
+    </Card>
+  );
+}
+
+function RequestConsent({ pupilId, isFamily }: { pupilId: string; isFamily: boolean }) {
+  const [rows, setRows] = useState<{ purpose: string; label: string; granted: boolean | null; at: string | null }[]>([]);
+  const [canChange, setCanChange] = useState(false);
+  const [evidence, setEvidence] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const load = useCallback(async () => {
+    const r = await fetch(`/api/pupils/${pupilId}/consent`);
+    if (!r.ok) return;
+    const j = await r.json();
+    setRows(j.consents.filter((c: { purpose: string }) => c.purpose in REQUEST_CONSENT_PURPOSES));
+    setCanChange(j.canChange);
+  }, [pupilId]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+  async function set(purpose: string, granted: boolean) {
+    const body = isFamily ? { purpose, granted } : { purpose, granted, method: "PAPER", evidenceNote: evidence };
+    const r = await fetch(`/api/pupils/${pupilId}/consent`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    setMsg(r.ok ? "Saved. Earlier decisions are kept." : isFamily ? "Could not save." : "Write what paper evidence you hold (for example: signed form, scanned) first.");
+    void load();
+  }
+  if (!rows.length) return null;
+  return (
+    <Card className="space-y-2 p-4 text-sm">
+      <strong>Consent for the request</strong>
+      {!isFamily && <input className={field} placeholder="Paper consent: evidence held (for example: signed form dated 1 Dec, scanned)" value={evidence} onChange={(e) => setEvidence(e.target.value)} />}
+      <ul className="space-y-1">
+        {rows.map((c) => (
+          <li key={c.purpose} className="flex flex-wrap items-center justify-between gap-2">
+            <span>{c.label}</span>
+            <span className="flex items-center gap-2">
+              <Badge tone={c.granted ? "ok" : c.granted === false ? "warn" : "neutral"}>{c.granted ? `Given ${day(c.at)}` : c.granted === false ? "Withdrawn" : "Not asked"}</Badge>
+              {canChange && (
+                <Button size="sm" variant="secondary" onClick={() => void set(c.purpose, !c.granted)}>
+                  {c.granted ? "Withdraw" : isFamily ? "Give" : "Record paper consent"}
+                </Button>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {msg && <p className="text-[var(--ink-muted)]">{msg}</p>}
+    </Card>
+  );
+}

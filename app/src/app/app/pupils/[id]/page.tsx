@@ -37,6 +37,8 @@ import { PlanAmendmentEditor } from "@/components/pupils/PlanAmendmentEditor";
 import { itemMarkers } from "@/lib/plan-changes";
 import { ReviewsPanel, type ContributorOption } from "@/components/pupils/ReviewsPanel";
 import { QuestionnairesPanel } from "@/components/pupils/QuestionnairesPanel";
+import { RequestPanel } from "@/components/pupils/RequestPanel";
+import { GraduatedPanel } from "@/components/pupils/GraduatedPanel";
 import { deliverySetupPrompts, scheduleDiffersFromPlan } from "@/lib/setup-prompts";
 import { CONCERN_LABELS, CONCERN_TYPES, mayRaise } from "@/lib/concerns";
 import type { ExtractedPlan } from "@/lib/ehcp-extract";
@@ -329,6 +331,8 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
         }}
       />
       <QuestionnairesPanel pupilId={id} />
+      <RequestPanel pupilId={id} isFamily={family} isStaffLead={["SENCO", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId} />
+      {!["LA_USER", "LA_ADMIN"].includes(user.role) && <GraduatedPanel pupilId={id} />}
 
       {showActions && (
         <PupilActions

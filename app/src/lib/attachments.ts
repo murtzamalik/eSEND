@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { REQUEST_CONSENT_PURPOSES } from "./request-rules";
 import { scanUpload, sniffType, storeUpload } from "./storage";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -9,6 +10,8 @@ export const CONSENT_PURPOSES: Record<string, string> = {
   MEDIA_SHARE_LA: "Those photos and samples may be included in review packs sent to the local authority",
   // Q2: without this, the school sees only a summary of mental health notes from health services.
   MENTAL_HEALTH_DETAIL_TO_SCHOOL: "The school's SENCo and headteacher may read mental health and therapy notes in full, not only a summary",
+  // T6: the request for assessment, per purpose and per named service (APP-04).
+  ...REQUEST_CONSENT_PURPOSES,
 };
 const ALLOWED: Record<string, string[]> = { REVIEW_CONTRIBUTION: ["pdf", "docx", "png", "jpeg"], MEDIA: ["png", "jpeg"] };
 
