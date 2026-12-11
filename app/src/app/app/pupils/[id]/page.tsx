@@ -5,6 +5,7 @@ import { prisma } from "@/lib/db";
 import { assertPupilAccess } from "@/lib/permissions";
 import { canImportPlan, canManagePupils, isParentPool } from "@/lib/rbac";
 import { mayAmendPlans } from "@/lib/authz";
+import { councilModeForPupil, laScreensEnabled } from "@/lib/council";
 import { homeForRole } from "@/lib/nav";
 import { displayName } from "@/lib/pupils";
 import { AccessDenied } from "@/components/ui/AccessDenied";
@@ -149,7 +150,9 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
   const canRate = isStaff && mayRateOnScreen(user.role);
   const markers = currentPlan ? await itemMarkers(currentPlan.id, currentPlan.extractedJson) : { amended: {}, corrected: [] as string[] };
   const markersFor = (ref: string | null) => (ref ? { amended: (markers.amended as Record<string, { at: string; reason: string }>)[ref] ?? null, corrected: markers.corrected.includes(ref) } : undefined);
-  const laAmends = Boolean(currentPlan) && (await mayAmendPlans(user));
+  // X5: eSEND's own amendment screens only for an LA that uses them (Option A).
+  const council = await councilModeForPupil(id);
+  const laAmends = Boolean(currentPlan) && (await mayAmendPlans(user)) && laScreensEnabled(council.mode);
   const hiddenSections = await restrictedSectionsFor(user);
   const planSections = ((currentPlan?.extractedJson as ExtractedPlan | null)?.sections ?? {}) as Record<string, string>;
   const summary = await pupilSummary(id, currentPlan?.id ?? null, family);

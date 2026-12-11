@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
+import { councilFor, councilModeForPupil, laScreensEnabled } from "@/lib/council";
 import { notify } from "@/lib/notify";
 import { getSessionUser, type SessionUser } from "@/lib/auth";
-import { computeAppealDeadline, computeStatutoryDates, createReviewPack, freezePack, refreshContributionStatuses, sendQuestionnaires } from "@/lib/reviews";
+import { computeStatutoryDates, createReviewPack, freezePack, refreshContributionStatuses, sendQuestionnaires } from "@/lib/reviews";
 import { prisma } from "@/lib/db";
 import { AuthzError, PROFESSIONAL_ROLES, requirePupilAccess, requireReviewPackAccess, withAuthz } from "@/lib/authz";
 import { isParentPool } from "@/lib/rbac";
@@ -81,7 +82,7 @@ export async function GET(req: Request) {
     const attachments = await prisma.attachment.findMany({ where: { pupilId: pupil.id, kind: "REVIEW_CONTRIBUTION", hiddenAt: null } });
     const files: Record<string, { id: string; filename: string }[]> = {};
     for (const a of attachments) if (a.ownerId && ids.has(a.ownerId)) (files[a.ownerId] ??= []).push({ id: a.id, filename: a.filename });
-    const laDecide = la && (await mayDecide(user));
+    const laDecide = la && (await mayDecide(user)) && laScreensEnabled((await councilModeForPupil(pupil.id)).mode);
     return NextResponse.json({ packs: visible, lead, files, laDecide });
   });
 }
@@ -216,7 +217,7 @@ export async function POST(req: Request) {
       }
       case "decisionLetter": {
         const d = date(body.date, "DATE");
-        const updated = await prisma.reviewPack.update({ where: { id: pack.id }, data: { decisionLetterDate: d, appealDeadline: computeAppealDeadline(d) } });
+        const updated = await (await councilFor(pupil.id)).decisionLetter(user, pack, d);
         await audit(pupil.tenantId, pack.id, "DECISION_LETTER_RECORDED", { date: d });
         return NextResponse.json({ pack: updated });
       }

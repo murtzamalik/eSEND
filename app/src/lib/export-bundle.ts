@@ -15,7 +15,7 @@ export const BUNDLE_FORMAT = "esend-record-bundle/1";
 const PUPIL_TABLES = [
   "ehcpVersion", "provisionItem", "outcome", "expectedSession", "deliveryRecord", "observation", "comment", "report",
   "concern", "actionItem", "pupilVoice", "aboutMeProfile", "consentRecord", "accessBlock", "pupilAssignment",
-  "parentPupilLink", "dualRegistration", "reviewPack", "planAmendmentDraft", "sarRequest", "attachment",
+  "parentPupilLink", "dualRegistration", "reviewPack", "reviewQuestionnaire", "planAmendmentDraft", "sarRequest", "attachment", "councilEvent",
 ] as const;
 
 type Row = Record<string, unknown>;

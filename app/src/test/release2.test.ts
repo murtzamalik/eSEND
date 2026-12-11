@@ -14,6 +14,9 @@ vi.mock("@/lib/auth", async (importOriginal) => {
 const reviews = await import("@/app/api/reviews/route");
 const questionnaires = await import("@/app/api/reviews/questionnaires/route");
 const amenders = await import("@/app/api/la/amenders/route");
+const decisionRoute = await import("@/app/api/reviews/[id]/decision/route");
+const amendRoute = await import("@/app/api/plans/amend/route");
+const councilModeRoute = await import("@/app/api/admin/council-mode/route");
 const { cleanAnswers } = await import("@/lib/review-questionnaire");
 const addressRoute = await import("@/app/api/pupils/[id]/address/route");
 const pupilsRoute = await import("@/app/api/pupils/route");
@@ -34,6 +37,8 @@ beforeEach(() => {
   db.pupilAssignment.rows.push({ id: "as0", pupilId: "jamie", userId: "taA", active: true });
   Object.assign(db.ehcpVersion.rows[0], { status: "CURRENT", issueDate: new Date("2026-01-15") });
   Object.assign(db.pupil.rows[0], { yearGroup: "Year 5", dateOfBirth: new Date("2016-05-01") });
+  Object.assign(db.provisionItem.rows[0], { wordingAsIssued: "Phonics 4 x 30 minutes a week", isSchoolOnly: false });
+  Object.assign(db.outcome.rows[0], { itemRef: "O-1", wording: "Read simple sentences" });
 });
 
 describe("council Decide permission (V11 part)", () => {
@@ -138,5 +143,50 @@ describe("restricted address (Q3, S5)", () => {
     expect(strFromU8(files["pupil.json"])).not.toContain("Hidden Rd");
     const inc = await pupilBundle("jamie", { includeRestricted: { byUserId: "dslA", reason: "Receiving DSL asked" } });
     expect(strFromU8(unzipSync(inc.zip)["pupil.json"])).toContain("Hidden Rd");
+  });
+});
+
+describe("council events (X1) and each LA's mode (X5)", () => {
+  const record = { heldAt: "2026-11-30", attendees: "Parent A, SENCo", childParticipation: "Drew a picture", outcomes: [{ ref: "O-1", progress: "CHANGE" }], provision: [{ ref: "F-001", effective: "PARTLY" }], recommendation: "MAINTAIN", amendments: [] };
+  async function heldReview() {
+    as(u.sencoA);
+    const pack = (await (await reviews.POST(post({ action: "create", pupilId: "jamie", meetingDate: "2026-11-30", contributors: [] }))).json()).pack;
+    expect((await reviews.POST(post({ action: "recordMeeting", packId: pack.id, record }))).status).toBe(200);
+    return pack.id as string;
+  }
+  const pp2 = (id: string) => ({ params: Promise.resolve({ id }) });
+
+  it("records a native review decision as a council event, audited the same way", async () => {
+    const id = await heldReview();
+    as(u.la1);
+    expect((await decisionRoute.POST(post({ decision: "MAINTAIN" }), pp2(id))).status).toBe(200);
+    expect(db.councilEvent.rows.map((e) => [e.kind, e.implementation, e.source, e.laId])).toEqual([["REVIEW_DECISION", "NATIVE", "LA_SCREEN", "la1"]]);
+    const a = db.auditEvent.rows.find((x) => x.action === "COUNCIL_REVIEW_DECISION")!;
+    expect(a.afterJson).toMatchObject({ implementation: "NATIVE", decision: "MAINTAIN" });
+    expect(db.auditEvent.rows.some((x) => x.action === "REVIEW_LA_DECISION")).toBe(true);
+  });
+
+  it("lets only the platform admin set an LA's mode, and turns off council screens for B and C", async () => {
+    as(u.laAdmin1);
+    expect((await councilModeRoute.PUT(post({ laId: "la1", mode: "OFF_PLATFORM" }, "PUT"))).status).toBe(403);
+    as(u.sysadmin);
+    expect((await councilModeRoute.PUT(post({ laId: "la1", mode: "D" }, "PUT"))).status).toBe(400);
+    expect((await councilModeRoute.PUT(post({ laId: "schoolA", mode: "NATIVE" }, "PUT"))).status).toBe(404);
+    expect((await councilModeRoute.PUT(post({ laId: "la1", mode: "OFF_PLATFORM" }, "PUT"))).status).toBe(200);
+    const modes = (await (await councilModeRoute.GET()).json()).las;
+    expect(modes).toEqual(expect.arrayContaining([expect.objectContaining({ id: "la1", mode: "OFF_PLATFORM" }), expect.objectContaining({ id: "la2", mode: "NATIVE" })]));
+    expect(db.auditEvent.rows.some((x) => x.action === "COUNCIL_MODE_CHANGED")).toBe(true);
+
+    const id = await heldReview();
+    as(u.la1);
+    expect((await (await reviews.GET(new Request("http://t/api?pupilId=jamie"))).json()).laDecide).toBe(false);
+    expect((await decisionRoute.POST(post({ decision: "MAINTAIN" }), pp2(id))).status).toBe(409);
+    expect((await amendRoute.POST(post({ pupilId: "jamie", reason: "x", effectiveDate: "2027-01-01", changes: [] }))).status).toBe(409);
+    as(u.la2);
+    expect((await decisionRoute.POST(post({ decision: "MAINTAIN" }), pp2(id))).status).toBe(403);
+    // The school records the letter it received; that is still a council event, marked as recorded by the school.
+    as(u.sencoA);
+    expect((await reviews.POST(post({ action: "decisionLetter", packId: id, date: "2026-12-01" }))).status).toBe(200);
+    expect(db.councilEvent.rows.map((e) => [e.kind, e.implementation, e.source])).toEqual([["DECISION_LETTER", "OFF_PLATFORM", "RECORDED_BY_SCHOOL"]]);
   });
 });

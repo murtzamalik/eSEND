@@ -880,3 +880,27 @@ model ReviewQuestionnaire {
 
   @@index([reviewPackId])
 }
+
+/// X1: every council-side event, whichever way the council works (native screens, its own system, or
+/// off-platform where the school or family records what the council did). One row per event, audited alike.
+model CouncilEvent {
+  id             String   @id @default(cuid())
+  laId           String?
+  pupilId        String
+  schoolId       String
+  /// REQUEST_RECEIVED | ASSESSMENT_DECISION | ADVICE_REQUESTED | PLAN_ISSUED | PLAN_AMENDED | REVIEW_DECISION | CEASE | TRANSFER | TRIBUNAL_ORDER | DECISION_LETTER
+  kind           String
+  /// NATIVE | INTEGRATED | OFF_PLATFORM: the LA's mode when the event happened (X5)
+  implementation String
+  /// LA_SCREEN | CONNECTOR | RECORDED_BY_SCHOOL | RECORDED_BY_FAMILY
+  source         String
+  entityType     String
+  entityId       String?
+  detailJson     Json?
+  actorId        String?
+  occurredAt     DateTime
+  createdAt      DateTime @default(now())
+
+  @@index([pupilId])
+  @@index([laId, kind])
+}
