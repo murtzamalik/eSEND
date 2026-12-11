@@ -188,16 +188,40 @@ Stories N to W come from `SEND_DOCS_GAP_ANALYSIS_AND_STORIES.md`. These are the 
 |---|---|---|
 | N4 Delivered against expected, as numbers | Done | "34 of 38 sessions (89%)" per item for this term so far, reasons grouped, on the pupil page, the family view (confirmed records only) and the review pack and report. Terms use fixed dates until LA term dates exist (S4). |
 | O1 Review tracker | Done | Reviews page for school leaders and the LA. Due 12 months from first issue, then from the last meeting; under-5s use a setting (default 6 months). |
-| O5 Fuller review pack | Partial | Pack carries delivered against expected and attendance (entered by the school until the MIS link, W2). Questionnaires wait on O4. |
+| O4 Review questionnaires | Done | Parent, young person (16+) and child versions sent when a review is set up. The child version uses a picture scale with words; with no pupil account, the SENCo completes it with the child and records who helped and whether the child agrees. Answers go into the circulated pack. Symbol sets and read-aloud are W5. |
+| O5 Fuller review pack | Done | Pack carries delivered against expected, attendance (entered by the school until the MIS link, W2) and the returned questionnaires. |
 | O6 Meeting record | Done | MGT-03 fields; amend needs changes per section with reasons; cease needs reasons; Year 9+ needs preparing-for-adulthood discussion. |
 | O7 Review report sent within 2 weeks | Done | Word and print/PDF; sent to the LA case officer (or LA admins), the family and invited contributors; due date from the meeting. |
-| O8 LA decision after review | Done | Maintain, amend or cease, by LA users with amend rights (stand-in for Decide, V11). Amend opens an amendment draft seeded with the review's proposals; cease is recorded, the ceasing process is P4. Rights wording is provisional (Q13). |
+| O8 LA decision after review | Done | Maintain, amend or cease, by LA users with the Decide permission (V11 part: granted or withdrawn by the LA admin separately from Amend, audited). Amend opens an amendment draft seeded with the review's proposals; cease is recorded, the ceasing process is P4. Rights wording is provisional (Q13). |
 | Q1 Sensitivity classes | Partial | S0 to S5 on observations, reports, concerns, files, delivery notes and comments, enforced on the timeline, approvals, review pack, transfer export and file downloads. Subject access exports keep their own DPO review step (K3). |
 | Q2 Mental health summary only | Done | S2_MH notes need a summary; school leaders see only that unless the family gives the new consent. |
-| Q3 Masked fields | Partial | Records outside your class show as "Restricted" without content (safeguarding is hidden entirely). No address fields exist yet to mask. |
+| Q3 Masked fields | Done | Records outside your class show as "Restricted" without content (safeguarding is hidden entirely). The pupil's address can be marked a restricted location (S5): only the safeguarding lead, SENCo and headteacher see it; everyone else, including the family and the LA, sees "Restricted address", in lists too. It is withheld from transfers unless the safeguarding lead includes restricted items, and the audit trail never holds the address. |
 | R2 Safeguarding kept out of exports | Done | Transfer bundles leave out S4 records and count them in the manifest; only a safeguarding lead can include them, with a reason that is logged. The review pack never includes them. |
 | R1 Raise a concern from any screen | Done | Button on the pupil page with the 999 message. Routed to named DSLs (headteacher if none named, recorded), LA case officers assigned to the pupil, and the LA front door email set in Settings. Content is S4. Q15 (CPOMS or MyConcern) still open. |
 | S1 Weekly digest | Done | Counts only, first name only, on DIGEST_WEEKDAY. Non-urgent alert emails to staff now wait for the digest unless they ask for each one; safeguarding, decisions and passed statutory dates are sent straight away. |
+
+### Release 2: shared council link and the request for assessment journey
+
+Covered by `src/test/release2.test.ts` (8 tests), `src/test/requests.test.ts` (9 tests) and `scripts/smoke-release2.mjs` (33 of 33 checks on a real Postgres 16 database; the release 1 smoke (40) and the original smoke (73) still pass).
+
+| Story | Status | Notes |
+|---|---|---|
+| X1 One interface for every council event | Done | `src/lib/council`: native implementation runs today's amendment (J1 to J6), review decision (O8) and decision letter (I6) with no change in behaviour; every event is stored as a CouncilEvent and audited as COUNCIL_<KIND>. The connector implementation (Option B, X2 to X7) is held until a pilot LA is chosen: council actions are refused with COUNCIL_INTEGRATED. |
+| X5 Which option each LA uses | Done | Platform admin sets A (native), B (integrated) or C (off-platform) per LA on the System page. B and C turn off LA decide and amend screens and hide requests from LA users. Requests belong to the child's case, so moving an LA from C to A or B keeps them with their history. |
+| T1 One child, one case | Partial | One case per child with the brief's 16 statuses and a history; a child with a plan attaches as "plan issued". Case links for access (U13) wait on epic U. |
+| T2 Graduated approach record | Done | Assess, plan, do, review cycles with needs, assessments, outcomes, support table, entry and exit data, views, review and next step. SENCo and head write; teachers and TAs add what they saw; families see reviewed cycles. |
+| T5 Views told once | Done | One entry per parent (APP-06) and the young person's own (APP-07), reused by every request pack. The child's views reuse All About Me. |
+| T6 Consent per purpose and service | Done | Request, LA SEND team, educational psychology, health and social care. Online by the family, or paper recorded by the school with the evidence seen. Withdrawal adds a record; nothing is deleted. |
+| T7 Request builder for each route | Partial | Routes R1, R2, R3 (with authority), R4, R5 and R9, each with its own questions and legal status. Drafts autosave every 15 seconds and on leaving a box; the requester can invite the parent or SENCo to co-write. R6 referral, R7 paper and R8 re-request are later. |
+| T8 School request records the family's view | Done | Told or not, when, and agrees, disagrees or not asked. Disagreement is printed in the pack and flagged to the LA; it never blocks. |
+| T9 Submit on behalf | Done | The SENCo can start a parent or young person request on their behalf; they stay the rights-holder and are added as co-author. |
+| T11 Readiness check | Done | APP-17 items: found automatically where eSEND holds them (request, consent, authority, About Me, parent and young person views, reviewed cycles, files), ticked by the requester otherwise, with owner, due date and note. Advice only. The per-LA list waits on the directory (T12). |
+| T13 Request pack | Partial | Covering letter under section 36, the request, views, consent, graduated approach, the APP-17 cover sheet and an evidence index, as Word or print/PDF, plus a JSON manifest with a hash of the letter. Restricted safeguarding files and a restricted address are withheld. Not yet: the LA's own form (needs T12), one bookmarked PDF/A of all evidence, typed documents (T21). |
+| T14 Send and prove submission | Partial | An LA on eSEND receives it directly (receipt is the acknowledgement, 6-week date set, LA staff told). Otherwise the requester sends the pack by the LA's route and records channel, recipient, date and reference (tracking reference required for post) after confirming; the LA's acknowledgement is recorded later. eSEND does not yet send secure email itself. |
+| T15 Chase and next-step prompts | Done | Nightly: after 5 working days without an acknowledgement the requester is prompted with a pre-written message; after the 6-week date with no decision, the family and requester are told and pointed to SENDIASS. Bank holidays are not yet counted. |
+| T17 Family tracker | Done | Stage, plain-English meaning, who is doing what and the next due date, for the family, the school and the LA. |
+| T18 Duplicate detection | Done | One open request per child (a second links to the first). Other children in the same LA with the same name and date of birth, UPN or address are flagged to the school and LA, not the family. No NHS number field yet. |
+| T3, T4, T10, T12, T16, T19 to T22 | Not started | Deferred: costed provision map, attainment summary, R6 referrals, LA directory (needs Q29), recording LA letters, rights switch extension, re-request, typed documents, document requests. |
 
 ## Questions for the stakeholder or previous owner
 
