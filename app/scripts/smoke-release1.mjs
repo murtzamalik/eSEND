@@ -105,6 +105,8 @@ async function main() {
   const packId = created.json?.pack?.id;
   const detail = (await who.senco.get(`/api/reviews?pupilId=${pupilId}`)).json;
   check("review list", Array.isArray(detail?.packs));
+  const att = await who.senco.post("/api/reviews", { action: "setAttendance", packId, percent: 94.2, period: "September to December" });
+  check("attendance added to the review (O5)", ok2(att), String(att.status));
   const bad = await who.senco.post("/api/reviews", { action: "recordMeeting", packId, record: { recommendation: "AMEND" } });
   check("incomplete meeting record refused with reasons", bad.status === 400 && Array.isArray(bad.json?.details) && bad.json.details.length > 1, JSON.stringify(bad.json).slice(0, 200));
   // Fill every outcome and provision item the server asks for.
@@ -161,6 +163,11 @@ async function main() {
   const sencoSees = (await who.senco.get(`/api/concerns?pupilId=${pupilId}`)).json.concerns.some((c) => c.type === "SAFEGUARDING_ROUTE");
   const dslSees = (await who.teacher.get(`/api/concerns?pupilId=${pupilId}`)).json?.concerns?.some((c) => c.type === "SAFEGUARDING_ROUTE");
   check("only the safeguarding lead sees it (S4)", !sencoSees && dslSees === true, `senco=${sencoSees} dsl=${dslSees}`);
+
+  const transfer = await who.senco.get(`/api/pupils/${pupilId}/transfer`);
+  check("transfer bundle still downloads, safeguarding withheld (R2)", transfer.status === 200, String(transfer.status));
+  const tdsl = await who.senco.get(`/api/pupils/${pupilId}/transfer?includeSafeguarding=1&reason=test`);
+  check("only the safeguarding lead can include safeguarding in a transfer", tdsl.status === 403, String(tdsl.status));
 
   // S1: nightly job runs digest and statutory alerts without error
   const cron = await fetch(`${BASE}/api/cron/sessions`, { method: "POST", headers: { Authorization: "Bearer smoke-cron-secret" } });

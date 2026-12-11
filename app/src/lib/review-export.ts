@@ -24,6 +24,7 @@ type Snapshot = {
   contributions?: { from: string; kind: string; receivedAt: string | null; body: string | null }[];
   outstanding?: string[];
   unrecordedSessions?: number;
+  attendance?: { percent: number; period: string; source: string } | null;
 };
 
 const day = (d?: string | null) => (d ? new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }) : "not set");
@@ -51,6 +52,8 @@ export function packBlocks(s: Snapshot): Block[] {
     },
   });
   if (s.unrecordedSessions) b.push({ p: `${s.unrecordedSessions} expected sessions have no record.` });
+  b.push({ h: 2, text: "Attendance" });
+  b.push({ p: s.attendance ? `${s.attendance.percent}% attendance, ${s.attendance.period} (${s.attendance.source}).` : "Attendance was not entered before the pack was circulated." });
   b.push({ h: 2, text: "Outcomes and progress" });
   b.push({
     table: {
@@ -97,6 +100,7 @@ export function reportBlocks(
   b.push({ h: 2, text: "Provision delivered and whether it was effective" });
   const rate = new Map((ctx.snapshot?.provision ?? []).map((p) => [p.ref, p.rateText ?? `${p.delivered} delivered`]));
   b.push({ table: { headers: ["Ref", "Provision", "Delivered against expected", "Effective?", "Notes"], rows: r.provision.map((p) => [p.ref, p.wording, rate.get(p.ref) ?? "", PROVISION_EFFECTIVE[p.effective], p.note]) } });
+  if (ctx.snapshot?.attendance) b.push({ h: 2, text: "Attendance" }, { p: `${ctx.snapshot.attendance.percent}% attendance, ${ctx.snapshot.attendance.period} (${ctx.snapshot.attendance.source}).` });
   if (r.pfaDiscussion) b.push({ h: 2, text: "Preparing for adulthood" }, { p: r.pfaDiscussion });
   b.push({ h: 2, text: "Recommendation" }, { p: RECOMMENDATION_LABELS[r.recommendation] });
   if (r.amendments.length) {

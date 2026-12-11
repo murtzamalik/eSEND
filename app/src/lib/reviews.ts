@@ -107,6 +107,7 @@ export async function freezePack(packId: string) {
   const snapshot = {
     ...(await assemblePack(pack.pupilId, since)),
     meetingDate: pack.meetingDate,
+    attendance: pack.attendanceJson ?? null,
     contributions: pack.contributions
       .filter((c) => c.status === "RECEIVED")
       .map((c) => ({ from: c.contributor, kind: c.kind, receivedAt: c.receivedAt, body: c.body })),

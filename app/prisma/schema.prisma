@@ -416,6 +416,8 @@ model DeliveryRecord {
   audience          Audience         @default(STAFF)
   version           Int              @default(1)
   lateEntry         Boolean          @default(false)
+  /// Q1: sensitivity class of the note (lib/sensitivity.ts). The delivery status itself stays visible.
+  sensitivity       String           @default("S1")
   createdAt         DateTime         @default(now())
   updatedAt         DateTime         @updatedAt
   history           RecordHistory[]
@@ -475,6 +477,8 @@ model Comment {
   /// D4: earlier wordings, oldest first: [{ body, editedAt }]. The current wording is `body`.
   previousJson   Json?
   editedAt       DateTime?
+  /// Q1: sensitivity class (lib/sensitivity.ts).
+  sensitivity    String         @default("S1")
 }
 
 model Report {
@@ -544,6 +548,8 @@ model ReviewPack {
   /// Review postponed (I7): new date and why.
   postponedFrom        DateTime?
   postponedReason      String?
+  /// O5: attendance for the review period, entered until the MIS link (W2) exists: { percent, period, source }.
+  attendanceJson       Json?
   /// O6: the meeting was held on this date, and what was recorded at it (attendees, views, progress, provision).
   heldAt               DateTime?
   meetingRecordJson    Json?

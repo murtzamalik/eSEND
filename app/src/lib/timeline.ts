@@ -129,6 +129,7 @@ export async function buildTimeline(
       audience: d.audience,
       summary: [d.status + (d.reason ? ` (${reasonLabel(d.reason)})` : ""), d.note].filter(Boolean).join(" — "),
       lateEntry: d.lateEntry,
+      sensitivity: d.note ? d.sensitivity : undefined,
     });
   }
   for (const o of observations) {
@@ -150,7 +151,7 @@ export async function buildTimeline(
     });
   }
   for (const c of comments) {
-    items.push({ ...base, id: c.id, type: "comment", at: c.createdAt, authorId: c.authorId, authorRole: c.authorRole, status: c.withdrawnAt ? "WITHDRAWN" : c.approvalStatus, audience: c.audience, summary: c.body });
+    items.push({ ...base, id: c.id, type: "comment", at: c.createdAt, authorId: c.authorId, authorRole: c.authorRole, status: c.withdrawnAt ? "WITHDRAWN" : c.approvalStatus, audience: c.audience, summary: c.body, sensitivity: c.sensitivity });
   }
   for (const r of reports) {
     items.push({ ...base, id: r.id, type: "report", at: r.periodEnd, authorId: r.authorId, authorRole: r.authorRole, status: null, audience: r.audience, summary: `${r.frequency} report: ${r.body.slice(0, 300)}`, lateEntry: r.lateEntry, sensitivity: r.sensitivity });
@@ -173,6 +174,12 @@ export async function buildTimeline(
     .filter((i) => canSeeItem(viewer, i, { caseOfficer }))
     .map((i) => {
       if (!i.sensitivity || i.type === "concern") return i;
+      if (i.type === "delivery") {
+        // The session's status stays visible; only the note is restricted.
+        const [status, ...rest] = i.summary.split(" — ");
+        const d = readableText(viewer, { sensitivity: i.sensitivity, authorId: i.authorId, body: rest.join(" — "), summary: null }, { pupilTenantId: pupil?.tenantId ?? "", mhDetailConsent: mh });
+        return d && !d.restricted ? i : { ...i, summary: `${status} — ${d ? d.text : "note restricted"}`, restricted: true };
+      }
       const r = readableText(viewer, { sensitivity: i.sensitivity, authorId: i.authorId, body: i.summary, summary: i.altSummary }, { pupilTenantId: pupil?.tenantId ?? "", mhDetailConsent: mh });
       return r ? { ...i, summary: r.text, restricted: r.restricted } : null;
     })

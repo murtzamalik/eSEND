@@ -11,6 +11,7 @@ type Snapshot = {
   outcomes?: { ref: string; wording: string; target: string | null; latestRating: string | null }[];
   unrecordedSessions?: number;
   outstanding?: string[];
+  attendance?: { percent: number; period: string; source: string } | null;
 };
 type Pack = {
   id: string;
@@ -27,6 +28,7 @@ type Pack = {
   contributions: Contribution[];
   heldAt: string | null;
   meetingRecordJson: MeetingRecord | null;
+  attendanceJson: { percent: number; period: string; source: string } | null;
   recommendation: Recommendation | null;
   reportSentAt: string | null;
   laDecision: Recommendation | null;
@@ -476,7 +478,9 @@ function NewReview({ options, onCreate }: { options: ContributorOption[]; onCrea
 }
 
 function LeadTools({ pack, options, act }: { pack: Pack; options: ContributorOption[]; act: (b: Record<string, unknown>, ok: string) => Promise<boolean> }) {
-  const [mode, setMode] = useState<"postpone" | "letter" | "add" | null>(null);
+  const [mode, setMode] = useState<"postpone" | "letter" | "add" | "attendance" | null>(null);
+  const [percent, setPercent] = useState(pack.attendanceJson ? String(pack.attendanceJson.percent) : "");
+  const [period, setPeriod] = useState(pack.attendanceJson?.period ?? "");
   const [date, setDate] = useState("");
   const [reason, setReason] = useState("");
   const [who, setWho] = useState("");
@@ -486,6 +490,9 @@ function LeadTools({ pack, options, act }: { pack: Pack; options: ContributorOpt
         {pack.status !== "FROZEN" && (
           <>
             <button className="underline" onClick={() => setMode("add")}>Add contributor</button>
+            <button className="underline" onClick={() => setMode("attendance")}>
+              {pack.attendanceJson ? `Attendance: ${pack.attendanceJson.percent}%` : "Add attendance"}
+            </button>
             <button className="underline" onClick={() => void act({ action: "freeze", packId: pack.id }, "Pack circulated. It is now fixed.")}>Circulate pack (fixes it)</button>
           </>
         )}
@@ -512,6 +519,15 @@ function LeadTools({ pack, options, act }: { pack: Pack; options: ContributorOpt
             }}
           >
             Add
+          </Button>
+        </div>
+      )}
+      {mode === "attendance" && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input aria-label="Attendance percentage" type="number" min={0} max={100} step={0.1} className={`${field} w-24`} value={percent} onChange={(e) => setPercent(e.target.value)} placeholder="%" />
+          <input aria-label="Period" className={field} value={period} onChange={(e) => setPeriod(e.target.value)} placeholder="Period, e.g. Sept 2026 to Feb 2027" />
+          <Button size="sm" disabled={!percent || !period.trim()} onClick={() => void act({ action: "setAttendance", packId: pack.id, percent: Number(percent), period }, "Attendance saved.").then(() => setMode(null))}>
+            Save
           </Button>
         </div>
       )}
@@ -552,6 +568,7 @@ function SnapshotView({ s }: { s: Snapshot }) {
           </p>
         ))}
         {!!s.unrecordedSessions && <p>Sessions with no record: {s.unrecordedSessions}</p>}
+        {s.attendance && <p>Attendance: {s.attendance.percent}% ({s.attendance.period})</p>}
         {!!s.outstanding?.length && <p>Not received when circulated: {s.outstanding.join(", ")}</p>}
       </div>
     </details>

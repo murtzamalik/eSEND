@@ -59,7 +59,8 @@ export async function approvalQueue(tenantId: string, viewer?: Viewer): Promise<
   const items: QueueItem[] = [];
   for (const d of deliveries) {
     const a = who(d.authorId);
-    items.push({ kind: "delivery", id: d.id, pupilId: d.pupilId, pupilName: name.get(d.pupilId) ?? "", authorName: a?.name ?? null, authorRole: a?.role ?? null, summary: `${d.status.toLowerCase()}${d.note ? `: ${d.note}` : ""}`, createdAt: d.createdAt, sensitive: thirdParty(a?.role), why: thirdParty(a?.role) ? "Written by someone outside the school staff" : null });
+    const note = d.note && viewer ? readableText(viewer, { sensitivity: d.sensitivity, authorId: d.authorId, body: d.note }, { pupilTenantId: d.tenantId })?.text ?? "note restricted" : d.note;
+    items.push({ kind: "delivery", id: d.id, pupilId: d.pupilId, pupilName: name.get(d.pupilId) ?? "", authorName: a?.name ?? null, authorRole: a?.role ?? null, summary: `${d.status.toLowerCase()}${note ? `: ${note}` : ""}`, createdAt: d.createdAt, sensitive: thirdParty(a?.role), why: thirdParty(a?.role) ? "Written by someone outside the school staff" : null });
   }
   const mhPupils = new Set<string>();
   for (const pid of new Set(observations.filter((o) => o.sensitivity === "S2_MH").map((o) => o.pupilId))) if (await mhDetailConsent(pid)) mhPupils.add(pid);

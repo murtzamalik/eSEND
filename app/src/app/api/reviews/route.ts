@@ -153,6 +153,18 @@ export async function POST(req: Request) {
         await audit(pupil.tenantId, pack.id, "REVIEW_POSTPONED", { from: pack.meetingDate, to: meetingDate, reason });
         return NextResponse.json({ pack: updated });
       }
+      case "setAttendance": {
+        // O5: attendance for the review period, entered by the school until the MIS link exists (W2).
+        if (pack.status === "FROZEN") throw new AuthzError("PACK_FROZEN", 409);
+        const percent = Number(body.percent);
+        if (!Number.isFinite(percent) || percent < 0 || percent > 100) throw new AuthzError("INVALID_PERCENT", 400);
+        const period = cleanText(body.period, 100);
+        if (!period) throw new AuthzError("PERIOD_REQUIRED", 400);
+        const attendance = { percent: Math.round(percent * 10) / 10, period, source: cleanText(body.source, 100) || "Entered by the school from its register" };
+        const updated = await prisma.reviewPack.update({ where: { id: pack.id }, data: { attendanceJson: attendance } });
+        await audit(pupil.tenantId, pack.id, "REVIEW_ATTENDANCE_SET", attendance);
+        return NextResponse.json({ pack: updated });
+      }
       case "recordMeeting": {
         // O6: the review chair (SENCo or head) records the meeting. It can be corrected until the report is sent.
         if (!["SENCO", "HEADTEACHER"].includes(user.role)) throw new AuthzError("FORBIDDEN", 403);

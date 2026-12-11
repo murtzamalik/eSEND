@@ -182,19 +182,20 @@ Last updated: 9 December 2026 (fourth pass). Covers all 85 stories in User Stori
 
 ### Release 1 of the v6 brief (stories from the December 2026 document review)
 
-Stories N to W come from `SEND_DOCS_GAP_ANALYSIS_AND_STORIES.md`. These are the first built, covered by `src/test/release1.test.ts` (16 tests) and `scripts/smoke-release1.mjs` (37 of 37 checks on a real Postgres 16 database; the existing 73-check smoke still passes).
+Stories N to W come from `SEND_DOCS_GAP_ANALYSIS_AND_STORIES.md`. These are the first built, covered by `src/test/release1.test.ts` (19 tests) and `scripts/smoke-release1.mjs` (40 of 40 checks on a real Postgres 16 database; the existing 73-check smoke still passes).
 
 | Story | Status | Notes |
 |---|---|---|
 | N4 Delivered against expected, as numbers | Done | "34 of 38 sessions (89%)" per item for this term so far, reasons grouped, on the pupil page, the family view (confirmed records only) and the review pack and report. Terms use fixed dates until LA term dates exist (S4). |
 | O1 Review tracker | Done | Reviews page for school leaders and the LA. Due 12 months from first issue, then from the last meeting; under-5s use a setting (default 6 months). |
-| O5 Fuller review pack | Partial | Pack now carries delivered against expected. Attendance and questionnaires wait on W2 and O4. |
+| O5 Fuller review pack | Partial | Pack carries delivered against expected and attendance (entered by the school until the MIS link, W2). Questionnaires wait on O4. |
 | O6 Meeting record | Done | MGT-03 fields; amend needs changes per section with reasons; cease needs reasons; Year 9+ needs preparing-for-adulthood discussion. |
 | O7 Review report sent within 2 weeks | Done | Word and print/PDF; sent to the LA case officer (or LA admins), the family and invited contributors; due date from the meeting. |
 | O8 LA decision after review | Done | Maintain, amend or cease, by LA users with amend rights (stand-in for Decide, V11). Amend opens an amendment draft seeded with the review's proposals; cease is recorded, the ceasing process is P4. Rights wording is provisional (Q13). |
-| Q1 Sensitivity classes | Partial | S0 to S5 on observations, reports, concerns and files, enforced on the timeline, approvals, review pack and file downloads. Not yet on delivery records, comments, SAR and transfer exports. |
+| Q1 Sensitivity classes | Partial | S0 to S5 on observations, reports, concerns, files, delivery notes and comments, enforced on the timeline, approvals, review pack, transfer export and file downloads. Subject access exports keep their own DPO review step (K3). |
 | Q2 Mental health summary only | Done | S2_MH notes need a summary; school leaders see only that unless the family gives the new consent. |
 | Q3 Masked fields | Partial | Records outside your class show as "Restricted" without content (safeguarding is hidden entirely). No address fields exist yet to mask. |
+| R2 Safeguarding kept out of exports | Done | Transfer bundles leave out S4 records and count them in the manifest; only a safeguarding lead can include them, with a reason that is logged. The review pack never includes them. |
 | R1 Raise a concern from any screen | Done | Button on the pupil page with the 999 message. Routed to named DSLs (headteacher if none named, recorded), LA case officers assigned to the pupil, and the LA front door email set in Settings. Content is S4. Q15 (CPOMS or MyConcern) still open. |
 | S1 Weekly digest | Done | Counts only, first name only, on DIGEST_WEEKDAY. Non-urgent alert emails to staff now wait for the digest unless they ask for each one; safeguarding, decisions and passed statutory dates are sent straight away. |
 

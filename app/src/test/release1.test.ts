@@ -1,3 +1,4 @@
+import { unzipSync, strFromU8 } from "fflate";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionUser } from "@/lib/auth";
 import { createFakePrisma } from "./fake-prisma";
@@ -17,6 +18,7 @@ const reportRoute = await import("@/app/api/reviews/[id]/report/route");
 const concernsRoute = await import("@/app/api/concerns/route");
 const observationsRoute = await import("@/app/api/observations/route");
 const timelineRoute = await import("@/app/api/pupils/[id]/timeline/route");
+const transferRoute = await import("@/app/api/pupils/[id]/transfer/route");
 const { computeRates, deliveryRates, termFor } = await import("@/lib/delivery-rate");
 const { nextReviewDue, reviewTracker, validateMeetingRecord, ReviewRuleError } = await import("@/lib/review-cycle");
 const { classAccess, chooseSensitivity } = await import("@/lib/sensitivity");
@@ -310,5 +312,51 @@ describe("weekly digest (S1)", () => {
     expect(text).not.toContain("Jamie");
     expect(emailText("weeklyDigest", { firstName: "<b>Jo</b>", pupil: "Jamie Smith", approvals: 1 })).not.toContain("Jamie");
     expect(await queueWeeklyDigests(new Date("2026-12-09"), { force: true })).toBe(0);
+  });
+});
+
+describe("follow-up: exports, delivery notes and attendance (R2, Q1, O5)", () => {
+  it("leaves safeguarding records out of a transfer unless the safeguarding lead includes them with a reason", async () => {
+    db.ehcpVersion.rows.forEach((v) => delete v.originalFileKey);
+    db.attachment.rows.length = 0;
+    db.concern.rows.push({ id: "sg1", pupilId: "jamie", tenantId: "schoolA", type: "SAFEGUARDING_ROUTE", body: "Disclosure", sensitivity: "S4" }, { id: "c2", pupilId: "jamie", tenantId: "schoolA", type: "CONCERN", body: "Homework" });
+    db.observation.rows.push({ id: "os4", pupilId: "jamie", tenantId: "schoolA", authorId: "dslA", body: "DSL note", sensitivity: "S4" });
+    const files = async (url: string) => unzipSync(new Uint8Array(await (await transferRoute.GET(new Request(url), p("jamie"))).arrayBuffer()));
+    as(u.sencoA);
+    const plain = await files("http://t/api");
+    expect(strFromU8(plain["records/concern.json"])).not.toContain("Disclosure");
+    expect(strFromU8(plain["records/concern.json"])).toContain("Homework");
+    expect(strFromU8(plain["records/observation.json"] ?? new Uint8Array())).not.toContain("DSL note");
+    expect(JSON.parse(strFromU8(plain["manifest.json"])).restricted).toMatchObject({ included: false, withheld: { concern: 1, observation: 1 } });
+    expect((await transferRoute.GET(new Request("http://t/api?includeSafeguarding=1&reason=x"), p("jamie"))).status).toBe(403);
+    db.user.rows.find((x) => x.id === "sencoA")!.designatedSafeguardingLead = true;
+    expect((await transferRoute.GET(new Request("http://t/api?includeSafeguarding=1"), p("jamie"))).status).toBe(400);
+    const full = await files("http://t/api?includeSafeguarding=1&reason=Receiving%20DSL%20asked");
+    expect(strFromU8(full["records/concern.json"])).toContain("Disclosure");
+    expect(JSON.parse(strFromU8(full["manifest.json"])).restricted).toMatchObject({ included: true, reason: "Receiving DSL asked" });
+  });
+
+  it("keeps a health professional's session status visible but restricts their note", async () => {
+    db.deliveryRecord.rows.push({ id: "dh", pupilId: "jamie", tenantId: "schoolA", provisionItemId: "provJamie", authorId: "healthA", authorRole: "HEALTH_PROFESSIONAL", status: "DELIVERED", note: "Audiology results", sensitivity: "S2", occurredAt: new Date(), approvalStatus: "APPROVED", audience: "STAFF" });
+    const read = async (user: SessionUser) => {
+      as(user);
+      const res = await timelineRoute.GET(new Request("http://t/api/pupils/jamie/timeline?types=delivery"), p("jamie"));
+      return ((await res.json()).items as { summary: string }[]).map((i) => i.summary).join(" | ");
+    };
+    const ta = await read(u.taA);
+    expect(ta).toContain("DELIVERED");
+    expect(ta).not.toContain("Audiology");
+    expect(ta).toContain("Restricted (health)");
+    expect(await read(u.sencoA)).toContain("Audiology results");
+  });
+
+  it("puts attendance in the circulated pack and the report", async () => {
+    as(u.sencoA);
+    const pack = (await (await reviews.POST(post({ action: "create", pupilId: "jamie", meetingDate: "2026-11-30", contributors: [] }))).json()).pack;
+    expect((await reviews.POST(post({ action: "setAttendance", packId: pack.id, percent: 120, period: "x" }))).status).toBe(400);
+    expect((await reviews.POST(post({ action: "setAttendance", packId: pack.id, percent: 93.46, period: "Sept to Nov 2026" }))).status).toBe(200);
+    const frozen = (await (await reviews.POST(post({ action: "freeze", packId: pack.id }))).json()).pack;
+    expect(frozen.snapshotJson.attendance).toMatchObject({ percent: 93.5, period: "Sept to Nov 2026" });
+    expect((await reviews.POST(post({ action: "setAttendance", packId: pack.id, percent: 90, period: "x" }))).status).toBe(409);
   });
 });
