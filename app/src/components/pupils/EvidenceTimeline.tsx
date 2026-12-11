@@ -182,6 +182,8 @@ function AddNote({ pupilId, canObserve, isFamily, onSaved }: { pupilId: string; 
   const [body, setBody] = useState("");
   const [audience, setAudience] = useState(canObserve ? "SENCO_ONLY" : "STAFF");
   const [sensitive, setSensitive] = useState(false);
+  const [cls, setCls] = useState("");
+  const [summary, setSummary] = useState("");
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
 
@@ -191,12 +193,25 @@ function AddNote({ pupilId, canObserve, isFamily, onSaved }: { pupilId: string; 
     const res = await fetch(kind === "observation" ? "/api/observations" : "/api/comments", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ pupilId, body, audience: isFamily ? undefined : audience, sensitive }),
+      body: JSON.stringify({ pupilId, body, audience: isFamily ? undefined : audience, sensitive, ...(kind === "observation" && cls ? { sensitivity: cls, summary } : {}) }),
     });
     setBusy(false);
-    if (!res.ok) return setMsg("Could not save. Check the note is not empty or too long.");
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      return setMsg(
+        d.error === "SUMMARY_REQUIRED"
+          ? "Mental health notes need a short summary: the school sees only that unless the family agrees."
+          : d.error === "CANNOT_WIDEN_SENSITIVITY"
+            ? "You can only make a note more restricted than your usual level, not less."
+            : d.error === "RESTRICTED_NOT_FOR_FAMILY"
+              ? "Restricted notes cannot be shared with the family."
+              : "Could not save. Check the note is not empty or too long."
+      );
+    }
     setBody("");
     setSensitive(false);
+    setCls("");
+    setSummary("");
     setMsg(isFamily || kind === "observation" ? "Saved. It will be visible to others once the SENCo approves it." : "Saved.");
     onSaved();
   }
@@ -237,6 +252,22 @@ function AddNote({ pupilId, canObserve, isFamily, onSaved }: { pupilId: string; 
           <label className="flex items-center gap-1">
             <input type="checkbox" checked={sensitive} onChange={(e) => setSensitive(e.target.checked)} /> Possibly sensitive
           </label>
+        )}
+        {kind === "observation" && (
+          <label className="flex items-center gap-1">
+            Restrict to
+            <select className={field} value={cls} onChange={(e) => setCls(e.target.value)}>
+              <option value="">Usual for my role</option>
+              <option value="S2">Health information</option>
+              <option value="S2_MH">Mental health (summary to school)</option>
+              <option value="S3">Social care information</option>
+              <option value="S5">Where the child lives (restricted)</option>
+              <option value="S4">Safeguarding (safeguarding lead only)</option>
+            </select>
+          </label>
+        )}
+        {kind === "observation" && cls === "S2_MH" && (
+          <input className={`${field} w-full`} maxLength={1000} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Short summary the school may see" />
         )}
         <Button disabled={busy || !body.trim()} onClick={save}>
           {busy ? "Saving…" : "Save"}

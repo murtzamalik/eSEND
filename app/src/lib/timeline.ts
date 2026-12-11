@@ -5,6 +5,8 @@ import { isParentPool } from "./rbac";
 import { reasonLabel } from "./delivery-reasons";
 import { ratingLabel } from "./ratings";
 import { canSeeConcern } from "./concerns";
+import { mhDetailConsent, readableText, viewerFor } from "./sensitivity-server";
+import type { Viewer } from "./sensitivity";
 
 export const TIMELINE_TYPES = ["delivery", "observation", "rating", "comment", "report", "concern"] as const;
 export type TimelineType = (typeof TIMELINE_TYPES)[number];
@@ -26,6 +28,11 @@ export type TimelineItem = {
   lateEntry: boolean;
   /** Pupil's school, used for concern visibility. */
   tenantId?: string;
+  /** Q1: sensitivity class, and the summary shown to people who may only see a summary (Q2). */
+  sensitivity?: string;
+  altSummary?: string | null;
+  /** True when the content was replaced by a summary or a "restricted" note for this viewer. */
+  restricted?: boolean;
 };
 
 export type TimelineFilters = {
@@ -48,10 +55,10 @@ const LA = new Set<Role>(["LA_USER", "LA_ADMIN"]);
  *  - LA: delivery status, approved ratings, and items addressed to the LA;
  *  - other staff: everything except SENCo-only items, which only senior staff and the author see.
  */
-export function canSeeItem(user: Pick<SessionUser, "id" | "role" | "organisationId">, item: TimelineItem): boolean {
+export function canSeeItem(user: Pick<SessionUser, "id" | "role" | "organisationId"> & { isDsl?: boolean }, item: TimelineItem, ctx: { caseOfficer?: boolean } = {}): boolean {
   const own = item.authorId === user.id;
   if (item.type === "concern") {
-    return canSeeConcern(user, { raisedById: item.authorId ?? "", type: item.audience ?? "", tenantId: item.tenantId ?? "" });
+    return canSeeConcern(user, { raisedById: item.authorId ?? "", type: item.audience ?? "", tenantId: item.tenantId ?? "" }, ctx);
   }
   if (isParentPool(user.role)) {
     switch (item.type) {
@@ -125,7 +132,7 @@ export async function buildTimeline(
     });
   }
   for (const o of observations) {
-    items.push({ ...base, id: o.id, type: "observation", at: o.createdAt, authorId: o.authorId, authorRole: o.authorRole, status: o.approvalStatus, audience: o.audience, summary: o.body });
+    items.push({ ...base, id: o.id, type: "observation", at: o.createdAt, authorId: o.authorId, authorRole: o.authorRole, status: o.approvalStatus, audience: o.audience, summary: o.body, sensitivity: o.sensitivity, altSummary: o.summary });
   }
   for (const r of ratings) {
     items.push({
@@ -146,20 +153,31 @@ export async function buildTimeline(
     items.push({ ...base, id: c.id, type: "comment", at: c.createdAt, authorId: c.authorId, authorRole: c.authorRole, status: c.withdrawnAt ? "WITHDRAWN" : c.approvalStatus, audience: c.audience, summary: c.body });
   }
   for (const r of reports) {
-    items.push({ ...base, id: r.id, type: "report", at: r.periodEnd, authorId: r.authorId, authorRole: r.authorRole, status: null, audience: r.audience, summary: `${r.frequency} report: ${r.body.slice(0, 300)}`, lateEntry: r.lateEntry });
+    items.push({ ...base, id: r.id, type: "report", at: r.periodEnd, authorId: r.authorId, authorRole: r.authorRole, status: null, audience: r.audience, summary: `${r.frequency} report: ${r.body.slice(0, 300)}`, lateEntry: r.lateEntry, sensitivity: r.sensitivity });
   }
   for (const c of concerns) {
     // For concerns, `audience` carries the concern type (used for visibility).
-    items.push({ ...base, id: c.id, type: "concern", at: c.createdAt, authorId: c.raisedById, authorRole: null, status: c.status, audience: c.type, summary: `${c.type}: ${c.body}`, tenantId: c.tenantId });
+    items.push({ ...base, id: c.id, type: "concern", at: c.createdAt, authorId: c.raisedById, authorRole: null, status: c.status, audience: c.type, summary: `${c.type}: ${c.body}`, tenantId: c.tenantId, sensitivity: c.sensitivity });
   }
 
+  // Q1: sensitivity classes apply on top of the audience rules.
+  const pupil = await prisma.pupil.findUnique({ where: { id: pupilId } });
+  const viewer: Viewer = await viewerFor(user);
+  const caseOfficer = (user.role === "LA_USER" || user.role === "LA_ADMIN") && Boolean(await prisma.pupilAssignment.findFirst({ where: { pupilId, userId: user.id, active: true } }));
+  const mh = items.some((i) => i.sensitivity === "S2_MH") ? await mhDetailConsent(pupilId) : false;
   const filtered = items
     .filter((i) => (!f.from || i.at >= f.from) && (!f.to || i.at <= f.to))
     .filter((i) => !f.provisionItemId || i.provisionItemId === f.provisionItemId)
     .filter((i) => !f.outcomeId || i.outcomeId === f.outcomeId)
     .filter((i) => !f.authorId || i.authorId === f.authorId)
-    .filter((i) => canSeeItem(user, i))
-    .map((i) => redact(user, i))
+    .filter((i) => canSeeItem(viewer, i, { caseOfficer }))
+    .map((i) => {
+      if (!i.sensitivity || i.type === "concern") return i;
+      const r = readableText(viewer, { sensitivity: i.sensitivity, authorId: i.authorId, body: i.summary, summary: i.altSummary }, { pupilTenantId: pupil?.tenantId ?? "", mhDetailConsent: mh });
+      return r ? { ...i, summary: r.text, restricted: r.restricted } : null;
+    })
+    .filter((i): i is TimelineItem => i !== null)
+    .map((i) => redact(user, { ...i, altSummary: undefined }))
     .sort((a, b) => b.at.getTime() - a.at.getTime());
 
   const authorIds = [...new Set(filtered.map((i) => i.authorId).filter(Boolean))] as string[];

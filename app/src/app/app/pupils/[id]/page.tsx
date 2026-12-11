@@ -20,6 +20,7 @@ import { AboutMe } from "@/components/pupils/AboutMe";
 import { ProvisionSetup, type SetupItem } from "@/components/pupils/ProvisionSetup";
 import { OutcomeMeasures } from "@/components/pupils/OutcomeMeasures";
 import { ConcernsPanel } from "@/components/pupils/ConcernsPanel";
+import { SafeguardingButton } from "@/components/pupils/SafeguardingButton";
 import { PlanSections } from "@/components/pupils/PlanSections";
 import { DualRegistrationPanel } from "@/components/pupils/DualRegistrationPanel";
 import { restrictedSectionsFor } from "@/lib/sections";
@@ -176,6 +177,11 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
           <span>Plan {headerPlan ? `v${headerPlan.versionNumber}` : "none"}</span>
           {headerPlan && <Badge tone="info">{headerPlan.status}</Badge>}
         </p>
+        {mayRaise(user.role, "SAFEGUARDING_ROUTE") && (
+          <div className="mt-3">
+            <SafeguardingButton pupilId={id} />
+          </div>
+        )}
       </div>
 
       <PupilIdentityCard pupil={pupil} />

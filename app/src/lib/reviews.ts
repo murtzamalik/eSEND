@@ -86,10 +86,12 @@ export async function assemblePack(pupilId: string, since?: Date) {
       const latest = ratings.filter((r) => r.outcomeId === o.id).sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
       return { ref: o.itemRef, wording: o.wording, baseline: o.baseline, target: o.target, latestRating: latest?.rating ?? null, evidence: latest?.evidenceRef ?? null };
     }),
+    // Q1/R2: restricted notes (safeguarding, location) never go into the pack; mental health notes go in as their summary.
     observations: observations
+      .filter((o) => o.sensitivity !== "S4" && o.sensitivity !== "S5")
       .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
       .slice(0, 30)
-      .map((o) => ({ at: o.createdAt, body: o.body })),
+      .map((o) => ({ at: o.createdAt, body: o.sensitivity === "S2_MH" ? `Summary: ${o.summary ?? "(no summary)"}` : o.body })),
     unrecordedSessions: gaps,
     pupilVoice: voice
       .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime())

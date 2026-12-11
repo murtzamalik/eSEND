@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { AuthzError, requirePupilAccess, withAuthz } from "@/lib/authz";
+import { classAccess } from "@/lib/sensitivity";
+import { viewerFor } from "@/lib/sensitivity-server";
 import { isParentPool } from "@/lib/rbac";
 import { readStored } from "@/lib/storage";
 import { sha256 } from "@/lib/crypto";
@@ -21,7 +23,8 @@ export async function GET(_req: Request, { params }: { params: Promise<{ id: str
   return withAuthz(async () => {
     const a = await prisma.attachment.findUnique({ where: { id: String(id) } });
     if (!a || a.hiddenAt) throw new AuthzError("NOT_FOUND", 404);
-    await requirePupilAccess(user, a.pupilId, "read");
+    const pupil = await requirePupilAccess(user, a.pupilId, "read");
+    if (classAccess(await viewerFor(user), a.sensitivity, { pupilTenantId: pupil.tenantId, authorId: a.uploadedById }) !== "full") throw new AuthzError("NOT_FOUND", 404);
     if (isParentPool(user.role) && a.kind === "REVIEW_CONTRIBUTION" && a.uploadedById !== user.id) throw new AuthzError("NOT_FOUND", 404);
     const bytes = await readStored(a.storageKey);
     if (sha256(bytes) !== a.checksum) throw new AuthzError("INTEGRITY_FAILURE", 500);

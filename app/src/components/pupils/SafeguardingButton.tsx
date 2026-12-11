@@ -1,0 +1,59 @@
+"use client";
+
+import { useState } from "react";
+import { Button, Card } from "@/components/ui/primitives";
+import { EMERGENCY_NOTICE } from "@/lib/concerns";
+
+/** R1: raise a safeguarding concern from the pupil's page in two clicks: open, write, send. */
+export function SafeguardingButton({ pupilId }: { pupilId: string }) {
+  const [open, setOpen] = useState(false);
+  const [text, setText] = useState("");
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!open)
+    return (
+      <span className="flex flex-wrap items-center gap-2">
+        <Button size="sm" variant="secondary" onClick={() => { setOpen(true); setMsg(null); }}>
+          Raise a safeguarding concern
+        </Button>
+        {msg && <span role="status" className="text-sm">{msg}</span>}
+      </span>
+    );
+  return (
+    <Card className="space-y-2 border-rose-300 bg-rose-50/60 p-3 text-sm">
+      <p className="font-semibold text-rose-900">{EMERGENCY_NOTICE}</p>
+      <p className="text-xs text-rose-950/80">
+        This goes straight to the school&apos;s designated safeguarding lead and the local authority. Only they will see it.
+      </p>
+      <label className="block">
+        <span className="sr-only">What you are worried about</span>
+        <textarea autoFocus className="w-full rounded-md border border-[var(--line)] bg-white px-2 py-1" rows={4} value={text} onChange={(e) => setText(e.target.value)} placeholder="What you saw or heard, when, and who was involved" />
+      </label>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          size="sm"
+          disabled={!text.trim() || busy}
+          onClick={async () => {
+            setBusy(true);
+            const res = await fetch("/api/concerns", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pupilId, type: "SAFEGUARDING_ROUTE", body: text }) });
+            setBusy(false);
+            if (res.ok) {
+              setText("");
+              setOpen(false);
+              setMsg("Sent to the safeguarding lead. Thank you.");
+            } else {
+              const d = await res.json().catch(() => ({}));
+              setMsg(`It was not sent (${d.error ?? res.status}). Please tell the safeguarding lead directly.`);
+            }
+          }}
+        >
+          Send to the safeguarding lead
+        </Button>
+        <Button size="sm" variant="ghost" onClick={() => setOpen(false)}>
+          Cancel
+        </Button>
+      </div>
+      {msg && <p role="status">{msg}</p>}
+    </Card>
+  );
+}
