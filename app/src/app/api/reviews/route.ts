@@ -8,6 +8,8 @@ import { isParentPool } from "@/lib/rbac";
 import { writeAudit } from "@/lib/audit";
 import { cleanText } from "@/lib/input";
 import { getSettings } from "@/lib/settings";
+import { asJson, ReviewRuleError, validateMeetingRecord } from "@/lib/review-cycle";
+import { mayAmendPlans } from "@/lib/authz";
 
 const REVIEW_ROLES = ["SENCO", "HEADTEACHER", "SCHOOL_ADMIN"];
 const KINDS = ["PARENT", "PUPIL", "SCHOOL", "PROFESSIONAL"];
@@ -35,6 +37,21 @@ async function contributorData(user: SessionUser, pupilId: string, c: Record<str
   return { contributor: name, kind, status: "OUTSTANDING", contributorUserId, dueDate: c.dueDate ? date(c.dueDate, "DUE_DATE") : null };
 }
 
+/**
+ * O7: who receives the review report: the LA officers working with the pupil (or the LA's admins when none
+ * is assigned), the family, and everyone invited who has an account.
+ */
+async function reportRecipients(pupilId: string, tenantId: string, invited: (string | null)[]) {
+  const school = await prisma.organisation.findUnique({ where: { id: tenantId } });
+  const laUsers = school?.laId ? await prisma.user.findMany({ where: { organisationId: school.laId, role: { in: ["LA_USER", "LA_ADMIN"] }, accessRevokedAt: null } }) : [];
+  const assigned = new Set((await prisma.pupilAssignment.findMany({ where: { pupilId, active: true } })).map((a) => a.userId));
+  const caseOfficers = laUsers.filter((u) => assigned.has(u.id));
+  const la = caseOfficers.length ? caseOfficers : laUsers.filter((u) => u.role === "LA_ADMIN");
+  const parentIds = (await prisma.parentPupilLink.findMany({ where: { pupilId } })).map((l) => l.parentUserId);
+  const ids = [...new Set([...la.map((u) => u.id), ...parentIds, ...invited.filter((x): x is string => Boolean(x))])];
+  return ids.length ? prisma.user.findMany({ where: { id: { in: ids }, accessRevokedAt: null }, select: { id: true, name: true, role: true } }) : [];
+}
+
 /** Review packs for a pupil (?pupilId=). Families and professionals see the packs they are asked to contribute to. */
 export async function GET(req: Request) {
   const user = await getSessionUser();
@@ -45,14 +62,18 @@ export async function GET(req: Request) {
     for (const p of packs) await refreshContributionStatuses(p.id);
     const fresh = await prisma.reviewPack.findMany({ where: { pupilId: pupil.id }, include: { contributions: true } });
     const lead = REVIEW_ROLES.includes(user.role) && user.organisationId === pupil.tenantId;
+    const la = user.role === "LA_USER" || user.role === "LA_ADMIN";
+    // O7: once the report is sent, the LA and the family see the review's record, report and decision.
+    // Invited professionals see the packs they contribute to. Only the school and LA see the circulated pack.
     const visible = lead
       ? fresh
       : fresh
-          .filter((p) => p.contributions.some((c) => c.contributorUserId === user.id))
+          .filter((p) => p.contributions.some((c) => c.contributorUserId === user.id) || (p.reportSentAt && (la || isParentPool(user.role))))
           .map((p) => ({
             ...p,
             snapshotJson: isParentPool(user.role) || PROFESSIONAL_ROLES.includes(user.role) ? null : p.snapshotJson,
-            contributions: p.contributions.filter((c) => c.contributorUserId === user.id),
+            meetingRecordJson: p.reportSentAt ? p.meetingRecordJson : null,
+            contributions: la ? p.contributions : p.contributions.filter((c) => c.contributorUserId === user.id),
           }));
     visible.sort((a, b) => (b.meetingDate?.getTime() ?? 0) - (a.meetingDate?.getTime() ?? 0));
     // H2: files sent with each visible contribution.
@@ -60,14 +81,16 @@ export async function GET(req: Request) {
     const attachments = await prisma.attachment.findMany({ where: { pupilId: pupil.id, kind: "REVIEW_CONTRIBUTION", hiddenAt: null } });
     const files: Record<string, { id: string; filename: string }[]> = {};
     for (const a of attachments) if (a.ownerId && ids.has(a.ownerId)) (files[a.ownerId] ??= []).push({ id: a.id, filename: a.filename });
-    return NextResponse.json({ packs: visible, lead, files });
+    const laDecide = la && (await mayAmendPlans(user));
+    return NextResponse.json({ packs: visible, lead, files, laDecide });
   });
 }
 
 /**
  * action: "create" { pupilId, meetingDate, contributors[] } (I1, I2) | "addContributor" { packId, contributor }
  * | "freeze" { packId } (I3) | "postpone" { packId, meetingDate, reason } (I7) | "decisionLetter" { packId, date } (I6)
- * | "receive" { contributionId, body } (SENCo records a contribution received another way).
+ * | "receive" { contributionId, body } (SENCo records a contribution received another way)
+ * | "recordMeeting" { packId, record } (O6) | "sendReport" { packId } (O7).
  */
 export async function POST(req: Request) {
   const user = await getSessionUser();
@@ -129,6 +152,52 @@ export async function POST(req: Request) {
         });
         await audit(pupil.tenantId, pack.id, "REVIEW_POSTPONED", { from: pack.meetingDate, to: meetingDate, reason });
         return NextResponse.json({ pack: updated });
+      }
+      case "recordMeeting": {
+        // O6: the review chair (SENCo or head) records the meeting. It can be corrected until the report is sent.
+        if (!["SENCO", "HEADTEACHER"].includes(user.role)) throw new AuthzError("FORBIDDEN", 403);
+        if (pack.reportSentAt) throw new AuthzError("REPORT_ALREADY_SENT", 409);
+        const plan = await prisma.ehcpVersion.findFirst({ where: { pupilId: pupil.id, status: "CURRENT" } });
+        const [outcomes, provision] = plan
+          ? await Promise.all([
+              prisma.outcome.findMany({ where: { planVersionId: plan.id } }),
+              prisma.provisionItem.findMany({ where: { planVersionId: plan.id, isSchoolOnly: false } }),
+            ])
+          : [[], []];
+        let record;
+        try {
+          record = validateMeetingRecord(body.record ?? {}, {
+            yearGroup: pupil.yearGroup,
+            outcomes: outcomes.map((o) => ({ ref: o.itemRef, wording: o.wording })),
+            provision: provision.map((p) => ({ ref: p.itemRef, wording: p.wordingAsIssued })),
+            recordedById: user.id,
+          });
+        } catch (e) {
+          if (e instanceof ReviewRuleError) return NextResponse.json({ error: e.code, details: e.details }, { status: 400 });
+          throw e;
+        }
+        const updated = await prisma.reviewPack.update({
+          where: { id: pack.id },
+          data: { heldAt: new Date(record.heldAt), meetingRecordJson: asJson(record), recommendation: record.recommendation },
+        });
+        await audit(pupil.tenantId, pack.id, "REVIEW_MEETING_RECORDED", { heldAt: record.heldAt, recommendation: record.recommendation });
+        return NextResponse.json({ pack: updated });
+      }
+      case "sendReport": {
+        // O7: send the report to the LA and everyone invited. Recipients get a link only.
+        if (!["SENCO", "HEADTEACHER"].includes(user.role)) throw new AuthzError("FORBIDDEN", 403);
+        if (!pack.meetingRecordJson || !pack.heldAt) throw new AuthzError("MEETING_NOT_RECORDED", 409);
+        if (pack.reportSentAt) throw new AuthzError("REPORT_ALREADY_SENT", 409);
+        const invited = await prisma.reviewContribution.findMany({ where: { reviewPackId: pack.id } });
+        const recipients = await reportRecipients(pupil.id, pupil.tenantId, invited.map((c) => c.contributorUserId));
+        const now = new Date();
+        const updated = await prisma.reviewPack.update({
+          where: { id: pack.id },
+          data: { reportSentAt: now, reportSentById: user.id, reportRecipientsJson: recipients.map((r) => ({ name: r.name, role: r.role })) },
+        });
+        await notify(recipients.map((r) => r.id), "review", "An annual review report has been sent", `/app/pupils/${pupil.id}`);
+        await audit(pupil.tenantId, pack.id, "REVIEW_REPORT_SENT", { recipients: recipients.length });
+        return NextResponse.json({ pack: updated, recipients: recipients.length });
       }
       case "decisionLetter": {
         const d = date(body.date, "DATE");

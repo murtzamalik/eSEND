@@ -107,42 +107,45 @@ model OrgSetting {
 }
 
 model User {
-  id                  String             @id @default(cuid())
-  email               String             @unique
-  name                String
-  passwordHash        String
-  role                Role
-  organisationId      String?
-  organisation        Organisation?      @relation(fields: [organisationId], references: [id])
-  mfaEnabled          Boolean            @default(false)
+  id                         String             @id @default(cuid())
+  email                      String             @unique
+  name                       String
+  passwordHash               String
+  role                       Role
+  organisationId             String?
+  organisation               Organisation?      @relation(fields: [organisationId], references: [id])
+  mfaEnabled                 Boolean            @default(false)
   /// Base32 TOTP secret (RFC 6238). Null until the user completes enrolment.
-  mfaSecret           String?
+  mfaSecret                  String?
   /// Secret generated at first MFA login, promoted to mfaSecret once a valid code is entered.
-  mfaPendingSecret    String?
+  mfaPendingSecret           String?
   /// Last accepted TOTP time step, so a code cannot be replayed.
-  mfaLastUsedStep     Int?
-  failedLoginCount    Int                @default(0)
-  lockedUntil         DateTime?
+  mfaLastUsedStep            Int?
+  failedLoginCount           Int                @default(0)
+  lockedUntil                DateTime?
   /// True while the account waits for its owner to set a password via a one-time invite link.
-  passwordSetRequired Boolean            @default(false)
-  accessRevokedAt     DateTime?
-  accessExpiresAt     DateTime?
-  identityPool        String             @default("professional")
+  passwordSetRequired        Boolean            @default(false)
+  accessRevokedAt            DateTime?
+  accessExpiresAt            DateTime?
+  identityPool               String             @default("professional")
   /// A3: plan sections (letters A-K) this person may not see, set by the headteacher or school admin.
-  restrictedSections  Json?
+  restrictedSections         Json?
   /// J6: for LA users, whether they may draft and issue plan amendments. LA admins grant and withdraw it.
-  planAmendAllowed    Boolean            @default(true)
-  createdAt           DateTime           @default(now())
-  updatedAt           DateTime           @updatedAt
-  sessions            Session[]
-  pupilAssignments    PupilAssignment[]
-  parentLinks         ParentPupilLink[]  @relation("ParentUser")
-  deliveryRecords     DeliveryRecord[]
-  observations        Observation[]
-  comments            Comment[]
-  reports             Report[]
-  auditEvents         AuditEvent[]       @relation("AuditActor")
-  passwordSetTokens   PasswordSetToken[]
+  planAmendAllowed           Boolean            @default(true)
+  /// R1: named designated safeguarding lead (or deputy) at their school. Safeguarding concerns route to them
+  /// and only they read restricted safeguarding (S4) content.
+  designatedSafeguardingLead Boolean            @default(false)
+  createdAt                  DateTime           @default(now())
+  updatedAt                  DateTime           @updatedAt
+  sessions                   Session[]
+  pupilAssignments           PupilAssignment[]
+  parentLinks                ParentPupilLink[]  @relation("ParentUser")
+  deliveryRecords            DeliveryRecord[]
+  observations               Observation[]
+  comments                   Comment[]
+  reports                    Report[]
+  auditEvents                AuditEvent[]       @relation("AuditActor")
+  passwordSetTokens          PasswordSetToken[]
 }
 
 /// One-time link that lets a user set their own password (parent invites, resets).
@@ -432,6 +435,10 @@ model Observation {
   audience              Audience        @default(SENCO_ONLY)
   sensitiveReviewNeeded Boolean         @default(false)
   sensitiveReviewPassed Boolean         @default(false)
+  /// Q1: sensitivity class S0, S1, S2, S2_MH, S3, S4 or S5 (see lib/sensitivity.ts).
+  sensitivity           String          @default("S1")
+  /// Q2: short summary shown instead of the body to people who may only see a summary (mental health notes).
+  summary               String?
   version               Int             @default(1)
   createdAt             DateTime        @default(now())
   updatedAt             DateTime        @updatedAt
@@ -484,6 +491,8 @@ model Report {
   audience    Audience
   wordCount   Int
   lateEntry   Boolean          @default(false)
+  /// Q1: sensitivity class (lib/sensitivity.ts).
+  sensitivity String           @default("S1")
   createdAt   DateTime         @default(now())
   addenda     ReportAddendum[]
 }
@@ -519,25 +528,39 @@ model AboutMeProfile {
 }
 
 model ReviewPack {
-  id                 String               @id @default(cuid())
-  pupilId            String
-  pupil              Pupil                @relation(fields: [pupilId], references: [id])
-  tenantId           String
-  meetingDate        DateTime?
-  status             String               @default("DRAFT")
-  frozenAt           DateTime?
-  snapshotJson       Json?
-  circulateBy        DateTime?
-  schoolReportBy     DateTime?
-  laDecisionBy       DateTime?
-  decisionLetterDate DateTime?
-  appealDeadline     DateTime?
+  id                   String               @id @default(cuid())
+  pupilId              String
+  pupil                Pupil                @relation(fields: [pupilId], references: [id])
+  tenantId             String
+  meetingDate          DateTime?
+  status               String               @default("DRAFT")
+  frozenAt             DateTime?
+  snapshotJson         Json?
+  circulateBy          DateTime?
+  schoolReportBy       DateTime?
+  laDecisionBy         DateTime?
+  decisionLetterDate   DateTime?
+  appealDeadline       DateTime?
   /// Review postponed (I7): new date and why.
-  postponedFrom      DateTime?
-  postponedReason    String?
-  createdById        String?
-  createdAt          DateTime             @default(now())
-  contributions      ReviewContribution[]
+  postponedFrom        DateTime?
+  postponedReason      String?
+  /// O6: the meeting was held on this date, and what was recorded at it (attendees, views, progress, provision).
+  heldAt               DateTime?
+  meetingRecordJson    Json?
+  /// O6: the review's recommendation to the LA: MAINTAIN, AMEND or CEASE.
+  recommendation       String?
+  /// O7: review report sent to the LA and everyone invited.
+  reportSentAt         DateTime?
+  reportSentById       String?
+  reportRecipientsJson Json?
+  /// O8: the LA's decision after the review: MAINTAIN, AMEND or CEASE.
+  laDecision           String?
+  laDecisionAt         DateTime?
+  laDecisionById       String?
+  laDecisionNote       String?
+  createdById          String?
+  createdAt            DateTime             @default(now())
+  contributions        ReviewContribution[]
 }
 
 model ReviewContribution {
@@ -571,6 +594,10 @@ model Concern {
   respondDueAt DateTime?
   escalated    Boolean   @default(false)
   legalHold    Boolean   @default(false)
+  /// Q1: sensitivity class. Safeguarding concerns are always S4.
+  sensitivity  String    @default("S1")
+  /// R1: who the concern was routed to: { dsl: [userIds], caseOfficers: [userIds], frontDoorEmailed: bool, noDslNamed: bool }.
+  routingJson  Json?
   createdAt    DateTime  @default(now())
 }
 
@@ -756,16 +783,18 @@ model SarRequest {
 /// (MAIL_PROVIDER). Messages hold a fixed wording and a link only, never pupil details. The link is
 /// cleared once sent, because an invite link is a one-time credential.
 model EmailOutbox {
-  id        String    @id @default(cuid())
-  toUserId  String?
-  toEmail   String
-  template  String
-  link      String?
-  status    String    @default("QUEUED") // QUEUED, SENT, FAILED
-  attempts  Int       @default(0)
-  lastError String?
-  createdAt DateTime  @default(now())
-  sentAt    DateTime?
+  id         String    @id @default(cuid())
+  toUserId   String?
+  toEmail    String
+  template   String
+  link       String?
+  status     String    @default("QUEUED") // QUEUED, SENT, FAILED
+  /// S1: numbers and a first name for templates that need them (the weekly digest). Never pupil details.
+  valuesJson Json?
+  attempts   Int       @default(0)
+  lastError  String?
+  createdAt  DateTime  @default(now())
+  sentAt     DateTime?
 
   @@index([status, createdAt])
   @@index([toUserId, template, createdAt])
@@ -789,6 +818,8 @@ model Attachment {
   caption      String?
   consentId    String? // MEDIA: the consent it relied on
   hiddenAt     DateTime? // set when the consent is withdrawn; the file is then due for deletion
+  /// Q1: sensitivity class (lib/sensitivity.ts).
+  sensitivity  String    @default("S1")
   createdAt    DateTime  @default(now())
 
   @@index([pupilId, kind])

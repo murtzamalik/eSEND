@@ -28,6 +28,8 @@ import { PupilVoicePanel } from "@/components/pupils/PupilVoicePanel";
 import { MediaPanel } from "@/components/pupils/MediaPanel";
 import { RightsPanel } from "@/components/pupils/RightsPanel";
 import { pupilSummary } from "@/lib/pupil-summary";
+import { deliveryRates } from "@/lib/delivery-rate";
+import { DeliveryRates } from "@/components/pupils/DeliveryRates";
 import { PlanAmendmentEditor } from "@/components/pupils/PlanAmendmentEditor";
 import { itemMarkers } from "@/lib/plan-changes";
 import { ReviewsPanel, type ContributorOption } from "@/components/pupils/ReviewsPanel";
@@ -148,6 +150,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
   const hiddenSections = await restrictedSectionsFor(user);
   const planSections = ((currentPlan?.extractedJson as ExtractedPlan | null)?.sections ?? {}) as Record<string, string>;
   const summary = await pupilSummary(id, currentPlan?.id ?? null, family);
+  const rates = await deliveryRates(id, currentPlan?.id ?? null, { publishedOnly: family });
   const setupPrompts =
     ["SENCO", "SCHOOL_ADMIN", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId
       ? await deliverySetupPrompts(id)
@@ -207,6 +210,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
       {canBlock && <AccessBlocksPanel pupilId={id} />}
 
       <DeliveryProgress summary={summary} />
+      <DeliveryRates termLabel={rates.term.label} rates={rates.items} family={family} />
       <p className="text-xs text-[var(--ink-muted)]">
         {provisions.length} provision item{provisions.length === 1 ? "" : "s"} on the plan in force{gaps ? `; ${gaps} past session${gaps === 1 ? "" : "s"} with no record` : ""}. The plan stays as issued; school records sit alongside it.
       </p>
@@ -303,7 +307,15 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
       <PupilVoicePanel pupilId={id} canAdd={user.role === "PUPIL" || (isStaff && user.organisationId === pupil.tenantId)} isPupil={user.role === "PUPIL"} />
       {user.role !== "PUPIL" && <MediaPanel pupilId={id} canUpload={isStaff && user.organisationId === pupil.tenantId} />}
 
-      <ReviewsPanel pupilId={id} contributorOptions={contributorOptions} />
+      <ReviewsPanel
+        pupilId={id}
+        contributorOptions={contributorOptions}
+        planItems={{
+          yearGroup: pupil.yearGroup,
+          outcomes: outcomeRows.map((o) => ({ ref: o.itemRef, wording: o.wording })),
+          provision: provisions.filter((p) => !p.isSchoolOnly).map((p) => ({ ref: p.itemRef, wording: p.wordingAsIssued })),
+        }}
+      />
 
       {showActions && (
         <PupilActions

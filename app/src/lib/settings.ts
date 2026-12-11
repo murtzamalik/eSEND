@@ -16,6 +16,7 @@ export const SETTINGS = {
   reviewCirculateWeeksBefore: { label: "Weeks before the review meeting to circulate the pack", min: 0, max: 8, default: 2, group: "Annual reviews" },
   reviewSchoolReportWeeksAfter: { label: "Weeks after the meeting for the school's report to the LA", min: 0, max: 8, default: 2, group: "Annual reviews" },
   reviewLaDecisionWeeksAfter: { label: "Weeks after the meeting for the LA decision", min: 0, max: 12, default: 4, group: "Annual reviews" },
+  reviewMonthsUnder5: { label: "Months between reviews for a child under 5", min: 3, max: 12, default: 6, group: "Annual reviews" },
 } as const;
 export type SettingKey = keyof typeof SETTINGS;
 export type Settings = Record<SettingKey, number>;

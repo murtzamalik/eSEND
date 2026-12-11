@@ -17,6 +17,12 @@ export const TEMPLATES = {
   alert: { subject: "You have something new in eSEND", text: "There is something new for you in eSEND. Sign in to see it." },
   reviewRequest: { subject: "Your contribution is requested for a review", text: "You have been asked to contribute to an annual review in eSEND. Sign in to see the request and its deadline." },
   reviewReminder: { subject: "Reminder: a review contribution is due", text: "A contribution you were asked for is due soon. Sign in to eSEND to send it." },
+  safeguardingAlert: { subject: "Urgent: a safeguarding concern needs your attention", text: "A safeguarding concern has been raised in eSEND and routed to you. Sign in to see it." },
+  safeguardingFrontDoor: {
+    subject: "Safeguarding concern raised through eSEND",
+    text: "A safeguarding concern about a child has been raised through eSEND at a school in your area. For details, contact the school's designated safeguarding lead. This message holds no personal details by design.",
+  },
+  weeklyDigest: { subject: "Your eSEND week", text: "Here is what is waiting for you in eSEND." },
 
 } as const;
 export type Template = keyof typeof TEMPLATES;
@@ -31,7 +37,7 @@ export function fullLink(link: string) {
   return /^https?:\/\//.test(link) ? link : `${appBaseUrl()}${link.startsWith("/") ? "" : "/"}${link}`;
 }
 
-export async function queueEmail(params: { toEmail: string; toUserId?: string | null; template: Template; link: string }) {
+export async function queueEmail(params: { toEmail: string; toUserId?: string | null; template: Template; link: string; values?: Record<string, string | number> }) {
   const toEmail = params.toEmail.trim().toLowerCase();
   if (!toEmail.includes("@")) return null;
   if (params.toUserId && (params.template === "alert" || params.template === "reviewReminder")) {
@@ -40,11 +46,13 @@ export async function queueEmail(params: { toEmail: string; toUserId?: string | 
     });
     if (recent) return null;
   }
-  return prisma.emailOutbox.create({ data: { toEmail, toUserId: params.toUserId ?? null, template: params.template, link: fullLink(params.link), status: "QUEUED", attempts: 0 } });
+  return prisma.emailOutbox.create({
+    data: { toEmail, toUserId: params.toUserId ?? null, template: params.template, link: fullLink(params.link), status: "QUEUED", attempts: 0, ...(params.values ? { valuesJson: params.values } : {}) },
+  });
 }
 
 /** Queue for users by id, honouring their "email me" preference (default on) and skipping revoked accounts. */
-export async function queueEmailForUsers(userIds: string[], template: Template, link: string) {
+export async function queueEmailForUsers(userIds: string[], template: Template, link: string, opts: { force?: boolean } = {}) {
   if (!userIds.length) return 0;
   const [users, prefs] = await Promise.all([
     prisma.user.findMany({ where: { id: { in: userIds } }, select: { id: true, email: true, accessRevokedAt: true } }),
@@ -53,7 +61,7 @@ export async function queueEmailForUsers(userIds: string[], template: Template, 
   const off = new Set(prefs.filter((p) => (p.json as Record<string, unknown> | null)?.email === false).map((p) => p.userId));
   let n = 0;
   for (const u of users) {
-    if (u.accessRevokedAt || off.has(u.id)) continue;
+    if (u.accessRevokedAt || (off.has(u.id) && !opts.force)) continue;
     if (await queueEmail({ toEmail: u.email, toUserId: u.id, template, link })) n++;
   }
   return n;
@@ -81,6 +89,35 @@ export function adapterFromEnv(env: NodeJS.ProcessEnv = process.env): MailAdapte
 
 const MAX_ATTEMPTS = 5;
 
+/**
+ * The body of a message. Only the weekly digest has values: a first name and counts (S1, SEC-10).
+ * Any other value is ignored, so a template can never carry pupil details.
+ */
+export function emailText(template: Template, values: unknown): string {
+  const t = TEMPLATES[template];
+  if (template !== "weeklyDigest" || !values || typeof values !== "object") return t.text;
+  const v = values as Record<string, unknown>;
+  const first = typeof v.firstName === "string" ? v.firstName.replace(/[^\p{L}\p{M}' -]/gu, "").slice(0, 40) : "";
+  const lines = DIGEST_LINES.map(([key, label]) => [label, Number(v[key]) || 0] as const)
+    .filter(([, n]) => n > 0)
+    .map(([label, n]) => `- ${label}: ${n}`);
+  return `${first ? `Hello ${first},\n\n` : ""}${t.text}\n\n${lines.length ? lines.join("\n") : "Nothing is outstanding this week."}`;
+}
+
+/** Digest counts, in the order they are listed. Keys match lib/digest.ts. */
+export const DIGEST_LINES = [
+  ["safeguarding", "Safeguarding concerns open"],
+  ["approvals", "Records waiting for approval"],
+  ["unrecorded", "Your sessions with no record (last 7 days)"],
+  ["actionsOverdue", "Your actions past their due date"],
+  ["actionsOpen", "Your other open actions"],
+  ["contributions", "Review contributions you have been asked for"],
+  ["reviewsDue", "Reviews due in the next 12 weeks with no meeting set"],
+  ["reportsDue", "Review reports to send"],
+  ["decisionsDue", "Reviews waiting for an LA decision"],
+  ["concerns", "Concerns waiting for a response"],
+] as const;
+
 /** Send what is queued. Returns counts. Links are wiped from sent rows. */
 export async function deliverQueued(adapter: MailAdapter = adapterFromEnv(), limit = 200) {
   if (!adapter) return { sent: 0, failed: 0, waiting: await prisma.emailOutbox.count({ where: { status: "QUEUED" } }) };
@@ -95,7 +132,7 @@ export async function deliverQueued(adapter: MailAdapter = adapterFromEnv(), lim
       continue;
     }
     try {
-      await adapter.send({ to: m.toEmail, subject: t.subject, text: `${t.text}\n\n${m.link ?? appBaseUrl()}\n\nIf you were not expecting this, you can ignore it.` });
+      await adapter.send({ to: m.toEmail, subject: t.subject, text: `${emailText(m.template as Template, (m as { valuesJson?: unknown }).valuesJson)}\n\n${m.link ?? appBaseUrl()}\n\nIf you were not expecting this, you can ignore it.` });
       await prisma.emailOutbox.update({ where: { id: m.id }, data: { status: "SENT", sentAt: new Date(), attempts: m.attempts + 1, link: null } });
       sent++;
     } catch (e) {

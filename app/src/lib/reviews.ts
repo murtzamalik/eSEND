@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { DEFAULTS, getSettings, type Settings } from "./settings";
 import { reasonLabel } from "./delivery-reasons";
+import { deliveryRates } from "./delivery-rate";
 
 /**
  * Default review timescales. These are placeholders until the statutory settings are agreed (I4, Q13):
@@ -54,6 +55,9 @@ export async function assemblePack(pupilId: string, since?: Date) {
   const ratings = outcomes.length
     ? await prisma.outcomeRating.findMany({ where: { outcomeId: { in: outcomes.map((o) => o.id) }, status: "APPROVED" } })
     : [];
+  // N4/O5: delivered against expected over the review period (approved records only).
+  const rates = await deliveryRates(pupilId, plan?.id ?? null, { publishedOnly: true, from: since ?? addWeeks(new Date(), -52) });
+  const rateFor = new Map(rates.items.map((r) => [r.provisionItemId, r]));
   const gaps = await prisma.expectedSession.count({ where: { pupilId, status: "NO_RECORD", endsAt: { lt: new Date() } } });
 
   return {
@@ -63,6 +67,7 @@ export async function assemblePack(pupilId: string, since?: Date) {
     provision: provisions.map((p) => {
       const mine = deliveries.filter((d) => d.provisionItemId === p.id);
       const notDelivered = mine.filter((d) => d.status !== "DELIVERED");
+      const rate = rateFor.get(p.id);
       return {
         ref: p.itemRef,
         wording: p.wordingAsIssued,
@@ -71,6 +76,10 @@ export async function assemblePack(pupilId: string, since?: Date) {
         delivered: mine.filter((d) => d.status === "DELIVERED").length,
         notDelivered: notDelivered.length,
         reasons: [...new Set(notDelivered.map((d) => reasonLabel(d.reason)).filter(Boolean))],
+        expected: rate?.expected ?? null,
+        percent: rate?.percent ?? null,
+        rateText: rate ? rate.text : null,
+        gapGroups: rate ? rate.gaps.map((g) => `${g.label}: ${g.count}`) : [],
       };
     }),
     outcomes: outcomes.map((o) => {
