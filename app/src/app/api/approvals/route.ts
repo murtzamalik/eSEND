@@ -4,6 +4,7 @@ import { canApprove } from "@/lib/rbac";
 import { AuthzError, requireDeliveryRecordAccess, withAuthz } from "@/lib/authz";
 import { approvalQueue, decide, type QueueKind } from "@/lib/approvals";
 import { reviewDelivery } from "@/lib/delivery";
+import { viewerFor } from "@/lib/sensitivity-server";
 
 const KINDS: QueueKind[] = ["delivery", "observation", "comment", "rating", "voice"];
 const DECISIONS = ["APPROVE", "RETURN", "REJECT"] as const;
@@ -13,7 +14,7 @@ export async function GET() {
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "UNAUTHENTICATED" }, { status: 401 });
   if (!canApprove(user.role) || !user.organisationId) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
-  return NextResponse.json({ items: await approvalQueue(user.organisationId) });
+  return NextResponse.json({ items: await approvalQueue(user.organisationId, await viewerFor(user)) });
 }
 
 /** { kind, id, decision: APPROVE|RETURN|REJECT, checked?: boolean } */

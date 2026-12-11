@@ -2,6 +2,7 @@ import { prisma } from "./db";
 import { writeAudit } from "./audit";
 import type { Audience, DeliveryStatus, Role } from "@prisma/client";
 import { differenceInCalendarDays, isFuture } from "date-fns";
+import { chooseSensitivity, defaultSensitivity } from "./sensitivity";
 
 const BACKDATE_DAYS = 14;
 
@@ -20,7 +21,10 @@ export async function logDelivery(params: {
   durationMinutes?: number;
   audience?: Audience;
   autoPublishSimple?: boolean;
+  sensitivity?: unknown;
 }) {
+  // Q1: health and social care notes default to their own class; authors may narrow, never widen.
+  const sensitivity = chooseSensitivity(params.sensitivity, defaultSensitivity(params.authorRole, "observation"));
   if (isFuture(params.occurredAt)) {
     throw Object.assign(new Error("FUTURE_DATE"), { code: "FUTURE_DATE" });
   }
@@ -55,6 +59,7 @@ export async function logDelivery(params: {
         approvalStatus,
         audience: params.audience || "STAFF",
         lateEntry,
+        sensitivity,
       },
     });
     if (params.expectedSessionId) {

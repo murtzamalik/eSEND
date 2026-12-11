@@ -1,3 +1,4 @@
+import { viewerFor } from "@/lib/sensitivity-server";
 import { redirect } from "next/navigation";
 import { getSessionUser } from "@/lib/auth";
 import { canApprove } from "@/lib/rbac";
@@ -14,7 +15,7 @@ export default async function ApprovalsPage() {
     return <AccessDenied homeHref={homeForRole(user.role)} message="Only the SENCo and headteacher approve records." />;
   }
   // Own school only; a user with no school sees nothing (never every tenant's queue).
-  const items = await approvalQueue(user.organisationId ?? "__none__");
+  const items = await approvalQueue(user.organisationId ?? "__none__", await viewerFor(user));
   return (
     <div className="rise-in mx-auto max-w-3xl space-y-6">
       <div>

@@ -138,9 +138,10 @@ describe("concerns, disputes and plan-change recommendations (K1, K5, K6, J5)", 
     expect((await concernsRoute.PATCH(req("PATCH", { id, status: "RESPONDED" }))).status).toBe(409);
   });
 
-  it("does not let the LA raise safeguarding referrals through eSEND, and needs a body", async () => {
+  it("lets anyone who can see the pupil raise a safeguarding concern (R1), and needs a body", async () => {
     as(u.la1);
-    expect((await concernsRoute.POST(req("POST", { pupilId: "jamie", type: "SAFEGUARDING_ROUTE", body: "x" }))).status).toBe(403);
+    expect((await concernsRoute.POST(req("POST", { pupilId: "jamie", type: "SAFEGUARDING_ROUTE", body: "x" }))).status).toBe(200);
+    expect((await concernsRoute.POST(req("POST", { pupilId: "jamie", type: "DISPUTE", body: "x" }))).status).toBe(403);
     as(u.sencoA);
     expect((await concernsRoute.POST(req("POST", { pupilId: "jamie", type: "CONCERN", body: " " }))).status).toBe(400);
   });

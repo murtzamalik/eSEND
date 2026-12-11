@@ -52,6 +52,7 @@ export async function POST(req: Request) {
         durationMinutes: Number.isFinite(body.durationMinutes) ? body.durationMinutes : undefined,
         audience: AUDIENCES.includes(body.audience) ? body.audience : undefined,
         autoPublishSimple: body.autoPublishSimple === false ? false : undefined,
+        sensitivity: body.sensitivity,
       });
       if (record.approvalStatus === "SUBMITTED") await notifyApprovers(pupil.tenantId, pupil.id);
       return NextResponse.json({ record });

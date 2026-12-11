@@ -6,6 +6,8 @@ import type { SessionUser } from "./auth";
 import { AuthzError, PROFESSIONAL_ROLES } from "./authz";
 import { isParentPool } from "./rbac";
 import { displayName } from "./pupils";
+import type { Viewer } from "./sensitivity";
+import { mhDetailConsent, readableText } from "./sensitivity-server";
 
 export type QueueKind = "delivery" | "observation" | "comment" | "rating" | "voice";
 export type QueueItem = {
@@ -24,8 +26,12 @@ export type QueueItem = {
 
 const thirdParty = (role: Role | null | undefined) => !!role && (isParentPool(role) || PROFESSIONAL_ROLES.includes(role));
 
-/** Everything waiting for the school's approval, sensitive and third-party content first (H5). */
-export async function approvalQueue(tenantId: string): Promise<QueueItem[]> {
+/**
+ * Everything waiting for the school's approval, sensitive and third-party content first (H5).
+ * With a viewer, sensitivity classes apply (Q1): restricted safeguarding notes are left out for anyone
+ * but a safeguarding lead, and other restricted notes show a summary or a "restricted" note.
+ */
+export async function approvalQueue(tenantId: string, viewer?: Viewer): Promise<QueueItem[]> {
   const pupils = await prisma.pupil.findMany({ where: { tenantId } });
   const ids = pupils.map((p) => p.id);
   const name = new Map(pupils.map((p) => [p.id, displayName(p)]));
@@ -53,11 +59,16 @@ export async function approvalQueue(tenantId: string): Promise<QueueItem[]> {
   const items: QueueItem[] = [];
   for (const d of deliveries) {
     const a = who(d.authorId);
-    items.push({ kind: "delivery", id: d.id, pupilId: d.pupilId, pupilName: name.get(d.pupilId) ?? "", authorName: a?.name ?? null, authorRole: a?.role ?? null, summary: `${d.status.toLowerCase()}${d.note ? `: ${d.note}` : ""}`, createdAt: d.createdAt, sensitive: thirdParty(a?.role), why: thirdParty(a?.role) ? "Written by someone outside the school staff" : null });
+    const note = d.note && viewer ? readableText(viewer, { sensitivity: d.sensitivity, authorId: d.authorId, body: d.note }, { pupilTenantId: d.tenantId })?.text ?? "note restricted" : d.note;
+    items.push({ kind: "delivery", id: d.id, pupilId: d.pupilId, pupilName: name.get(d.pupilId) ?? "", authorName: a?.name ?? null, authorRole: a?.role ?? null, summary: `${d.status.toLowerCase()}${note ? `: ${note}` : ""}`, createdAt: d.createdAt, sensitive: thirdParty(a?.role), why: thirdParty(a?.role) ? "Written by someone outside the school staff" : null });
   }
+  const mhPupils = new Set<string>();
+  for (const pid of new Set(observations.filter((o) => o.sensitivity === "S2_MH").map((o) => o.pupilId))) if (await mhDetailConsent(pid)) mhPupils.add(pid);
   for (const o of observations) {
     const sensitive = o.sensitiveReviewNeeded || thirdParty(o.authorRole);
-    items.push({ kind: "observation", id: o.id, pupilId: o.pupilId, pupilName: name.get(o.pupilId) ?? "", authorName: who(o.authorId)?.name ?? null, authorRole: o.authorRole, summary: o.body, createdAt: o.createdAt, sensitive, why: o.sensitiveReviewNeeded ? "Marked sensitive by the author" : sensitive ? "Written by someone outside the school staff" : null });
+    const readable = viewer ? readableText(viewer, o, { pupilTenantId: o.tenantId, mhDetailConsent: mhPupils.has(o.pupilId) }) : { text: o.body };
+    if (!readable) continue;
+    items.push({ kind: "observation", id: o.id, pupilId: o.pupilId, pupilName: name.get(o.pupilId) ?? "", authorName: who(o.authorId)?.name ?? null, authorRole: o.authorRole, summary: readable.text, createdAt: o.createdAt, sensitive, why: o.sensitiveReviewNeeded ? "Marked sensitive by the author" : sensitive ? "Written by someone outside the school staff" : null });
   }
   for (const c of comments) {
     if (!c.pupilId) continue;
@@ -79,7 +90,8 @@ export async function approvalQueue(tenantId: string): Promise<QueueItem[]> {
  * Sensitive items need `checked: true`, meaning the approver has read it for third-party and safeguarding content.
  */
 export async function decide(actor: SessionUser, kind: Exclude<QueueKind, "delivery">, id: string, decision: "APPROVE" | "RETURN" | "REJECT", checked: boolean) {
-  const queue = await approvalQueue(actor.organisationId ?? "__none__");
+  const { viewerFor } = await import("./sensitivity-server");
+  const queue = await approvalQueue(actor.organisationId ?? "__none__", await viewerFor(actor));
   const item = queue.find((i) => i.kind === kind && i.id === id);
   if (!item) throw new AuthzError("NOT_FOUND", 404);
   if (item.sensitive && decision === "APPROVE" && !checked) throw new AuthzError("SENSITIVE_CHECK_REQUIRED", 400);

@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { AuthzError, requireFamilyWrite, requirePupilAccess, withAuthz } from "@/lib/authz";
+import { chooseSensitivity, classAccess, defaultSensitivity } from "@/lib/sensitivity";
+import { viewerFor } from "@/lib/sensitivity-server";
 import { isParentPool } from "@/lib/rbac";
 import { cleanText } from "@/lib/input";
 import { MEDIA_CONSENT, UploadError, currentConsent, saveAttachment } from "@/lib/attachments";
@@ -18,7 +20,10 @@ export async function GET(req: Request) {
     const kind = url.searchParams.get("kind") === "REVIEW_CONTRIBUTION" ? "REVIEW_CONTRIBUTION" : "MEDIA";
     const rows = await prisma.attachment.findMany({ where: { pupilId: pupil.id, kind, hiddenAt: null }, orderBy: { createdAt: "desc" } });
     // Families see media and their own review uploads only.
-    const visible = isParentPool(user.role) && kind === "REVIEW_CONTRIBUTION" ? rows.filter((r) => r.uploadedById === user.id) : rows;
+    const family = isParentPool(user.role) && kind === "REVIEW_CONTRIBUTION" ? rows.filter((r) => r.uploadedById === user.id) : rows;
+    // Q1: files have no summary, so only people with full access to their class see them.
+    const viewer = await viewerFor(user);
+    const visible = family.filter((a) => classAccess(viewer, a.sensitivity, { pupilTenantId: pupil.tenantId, authorId: a.uploadedById }) === "full");
     return NextResponse.json({
       attachments: visible.map((a) => ({ id: a.id, filename: a.filename, fileType: a.fileType, sizeBytes: a.sizeBytes, caption: a.caption, ownerId: a.ownerId, createdAt: a.createdAt })),
     });
@@ -57,7 +62,13 @@ export async function POST(req: Request) {
         const pupil = await requirePupilAccess(user, String(form.get("pupilId") || ""), "record");
         const consent = await currentConsent(pupil.id, MEDIA_CONSENT);
         if (!consent?.granted) throw new AuthzError("NO_MEDIA_CONSENT", 403);
-        const a = await saveAttachment({ tenantId: pupil.tenantId, pupilId: pupil.id, kind, filename, bytes, uploadedById: user.id, caption, consentId: consent.id });
+        let sensitivity;
+        try {
+          sensitivity = chooseSensitivity(form.get("sensitivity"), defaultSensitivity(user.role, "media"));
+        } catch {
+          throw new AuthzError("INVALID_SENSITIVITY", 400);
+        }
+        const a = await saveAttachment({ tenantId: pupil.tenantId, pupilId: pupil.id, kind, filename, bytes, uploadedById: user.id, caption, consentId: consent.id, sensitivity });
         await writeAudit({ tenantId: pupil.tenantId, actorId: user.id, actorRole: user.role, action: "FILE_UPLOADED", entityType: "Attachment", entityId: a.id, after: { kind, fileType: a.fileType } });
         return NextResponse.json({ attachment: { id: a.id } });
       }

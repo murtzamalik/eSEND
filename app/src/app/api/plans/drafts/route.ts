@@ -4,7 +4,7 @@ import type { Prisma } from "@prisma/client";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { AuthzError, mayAmendPlans, requirePupilAccess, withAuthz } from "@/lib/authz";
-import { issueAmendment } from "@/lib/plan-vault";
+import { councilFor } from "@/lib/council";
 import { PlanChangeError, resolveChanges } from "@/lib/plan-changes";
 import { cleanText } from "@/lib/input";
 import { writeAudit } from "@/lib/audit";
@@ -56,7 +56,7 @@ export async function POST(req: Request) {
       if (body.issue !== true) return NextResponse.json({ draft });
       if (!draft.reason) throw new PlanChangeError("REASON_REQUIRED");
       if (!draft.effectiveDate) throw new PlanChangeError("EFFECTIVE_DATE_REQUIRED");
-      const version = await issueAmendment({
+      const version = await (await councilFor(pupil.id)).issueAmendment({
         pupilId: pupil.id,
         actorId: user.id,
         actorRole: user.role,
@@ -64,11 +64,12 @@ export async function POST(req: Request) {
         effectiveDate: draft.effectiveDate,
         authorityRef: draft.authorityRef ?? undefined,
         changes: draft.changesJson,
-      });
+      }, pupil.tenantId);
       await prisma.planAmendmentDraft.update({ where: { id: draft.id }, data: { status: "ISSUED", issuedVersionId: version.id } });
       await notifyPlanChange(pupil.id);
       return NextResponse.json({ draft: { ...draft, status: "ISSUED" }, version });
     } catch (e) {
+      if (e instanceof AuthzError) throw e;
       if (e instanceof PlanChangeError) return NextResponse.json({ error: e.code }, { status: 400 });
       const err = e as Error & { code?: string };
       if (err.code === "REASON_REQUIRED") return NextResponse.json({ error: err.code }, { status: 400 });

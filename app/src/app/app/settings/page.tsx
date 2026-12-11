@@ -5,6 +5,7 @@ import { homeForRole } from "@/lib/nav";
 import { AccessDenied } from "@/components/ui/AccessDenied";
 import { SettingsForm } from "./ui";
 import { AmendPermissions } from "@/components/admin/AmendPermissions";
+import { FrontDoorContact } from "@/components/admin/FrontDoorContact";
 
 export default async function SettingsPage() {
   const user = await getSessionUser();
@@ -27,6 +28,7 @@ export default async function SettingsPage() {
       </div>
       <SettingsForm schools={schools} />
       {user.role === "LA_ADMIN" && <AmendPermissions />}
+      {user.role === "LA_ADMIN" && <FrontDoorContact />}
     </div>
   );
 }

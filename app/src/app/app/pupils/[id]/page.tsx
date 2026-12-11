@@ -5,10 +5,12 @@ import { prisma } from "@/lib/db";
 import { assertPupilAccess } from "@/lib/permissions";
 import { canImportPlan, canManagePupils, isParentPool } from "@/lib/rbac";
 import { mayAmendPlans } from "@/lib/authz";
+import { councilModeForPupil, laScreensEnabled } from "@/lib/council";
 import { homeForRole } from "@/lib/nav";
 import { displayName } from "@/lib/pupils";
 import { AccessDenied } from "@/components/ui/AccessDenied";
 import { PupilIdentityCard } from "@/components/pupils/PupilIdentity";
+import { AddressPanel } from "@/components/pupils/AddressPanel";
 import { PupilAccessPanel } from "@/components/pupils/PupilAccessPanel";
 import { Badge, Card } from "@/components/ui/primitives";
 import { PupilActions } from "./ui";
@@ -20,6 +22,7 @@ import { AboutMe } from "@/components/pupils/AboutMe";
 import { ProvisionSetup, type SetupItem } from "@/components/pupils/ProvisionSetup";
 import { OutcomeMeasures } from "@/components/pupils/OutcomeMeasures";
 import { ConcernsPanel } from "@/components/pupils/ConcernsPanel";
+import { SafeguardingButton } from "@/components/pupils/SafeguardingButton";
 import { PlanSections } from "@/components/pupils/PlanSections";
 import { DualRegistrationPanel } from "@/components/pupils/DualRegistrationPanel";
 import { restrictedSectionsFor } from "@/lib/sections";
@@ -28,9 +31,14 @@ import { PupilVoicePanel } from "@/components/pupils/PupilVoicePanel";
 import { MediaPanel } from "@/components/pupils/MediaPanel";
 import { RightsPanel } from "@/components/pupils/RightsPanel";
 import { pupilSummary } from "@/lib/pupil-summary";
+import { deliveryRates } from "@/lib/delivery-rate";
+import { DeliveryRates } from "@/components/pupils/DeliveryRates";
 import { PlanAmendmentEditor } from "@/components/pupils/PlanAmendmentEditor";
 import { itemMarkers } from "@/lib/plan-changes";
 import { ReviewsPanel, type ContributorOption } from "@/components/pupils/ReviewsPanel";
+import { QuestionnairesPanel } from "@/components/pupils/QuestionnairesPanel";
+import { RequestPanel } from "@/components/pupils/RequestPanel";
+import { GraduatedPanel } from "@/components/pupils/GraduatedPanel";
 import { deliverySetupPrompts, scheduleDiffersFromPlan } from "@/lib/setup-prompts";
 import { CONCERN_LABELS, CONCERN_TYPES, mayRaise } from "@/lib/concerns";
 import type { ExtractedPlan } from "@/lib/ehcp-extract";
@@ -144,10 +152,13 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
   const canRate = isStaff && mayRateOnScreen(user.role);
   const markers = currentPlan ? await itemMarkers(currentPlan.id, currentPlan.extractedJson) : { amended: {}, corrected: [] as string[] };
   const markersFor = (ref: string | null) => (ref ? { amended: (markers.amended as Record<string, { at: string; reason: string }>)[ref] ?? null, corrected: markers.corrected.includes(ref) } : undefined);
-  const laAmends = Boolean(currentPlan) && (await mayAmendPlans(user));
+  // X5: eSEND's own amendment screens only for an LA that uses them (Option A).
+  const council = await councilModeForPupil(id);
+  const laAmends = Boolean(currentPlan) && (await mayAmendPlans(user)) && laScreensEnabled(council.mode);
   const hiddenSections = await restrictedSectionsFor(user);
   const planSections = ((currentPlan?.extractedJson as ExtractedPlan | null)?.sections ?? {}) as Record<string, string>;
   const summary = await pupilSummary(id, currentPlan?.id ?? null, family);
+  const rates = await deliveryRates(id, currentPlan?.id ?? null, { publishedOnly: family });
   const setupPrompts =
     ["SENCO", "SCHOOL_ADMIN", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId
       ? await deliverySetupPrompts(id)
@@ -173,9 +184,15 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
           <span>Plan {headerPlan ? `v${headerPlan.versionNumber}` : "none"}</span>
           {headerPlan && <Badge tone="info">{headerPlan.status}</Badge>}
         </p>
+        {mayRaise(user.role, "SAFEGUARDING_ROUTE") && (
+          <div className="mt-3">
+            <SafeguardingButton pupilId={id} />
+          </div>
+        )}
       </div>
 
       <PupilIdentityCard pupil={pupil} />
+      {user.role !== "PUPIL" && <AddressPanel pupilId={id} />}
       <AboutMe pupilId={id} canEdit={user.role === "SENCO" && user.organisationId === pupil.tenantId} />
 
       <PlanVersions
@@ -207,6 +224,7 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
       {canBlock && <AccessBlocksPanel pupilId={id} />}
 
       <DeliveryProgress summary={summary} />
+      <DeliveryRates termLabel={rates.term.label} rates={rates.items} family={family} />
       <p className="text-xs text-[var(--ink-muted)]">
         {provisions.length} provision item{provisions.length === 1 ? "" : "s"} on the plan in force{gaps ? `; ${gaps} past session${gaps === 1 ? "" : "s"} with no record` : ""}. The plan stays as issued; school records sit alongside it.
       </p>
@@ -303,7 +321,18 @@ export default async function PupilPage({ params }: { params: Promise<{ id: stri
       <PupilVoicePanel pupilId={id} canAdd={user.role === "PUPIL" || (isStaff && user.organisationId === pupil.tenantId)} isPupil={user.role === "PUPIL"} />
       {user.role !== "PUPIL" && <MediaPanel pupilId={id} canUpload={isStaff && user.organisationId === pupil.tenantId} />}
 
-      <ReviewsPanel pupilId={id} contributorOptions={contributorOptions} />
+      <ReviewsPanel
+        pupilId={id}
+        contributorOptions={contributorOptions}
+        planItems={{
+          yearGroup: pupil.yearGroup,
+          outcomes: outcomeRows.map((o) => ({ ref: o.itemRef, wording: o.wording })),
+          provision: provisions.filter((p) => !p.isSchoolOnly).map((p) => ({ ref: p.itemRef, wording: p.wordingAsIssued })),
+        }}
+      />
+      <QuestionnairesPanel pupilId={id} />
+      <RequestPanel pupilId={id} isFamily={family} isStaffLead={["SENCO", "HEADTEACHER"].includes(user.role) && user.organisationId === pupil.tenantId} />
+      {!["LA_USER", "LA_ADMIN"].includes(user.role) && <GraduatedPanel pupilId={id} />}
 
       {showActions && (
         <PupilActions

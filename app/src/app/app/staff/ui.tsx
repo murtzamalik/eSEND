@@ -13,6 +13,7 @@ type Person = {
   passwordSetRequired: boolean;
   mfaSetupPending?: boolean;
   restrictedSections: string[] | null;
+  designatedSafeguardingLead?: boolean;
 };
 type Cover = { id: string; absentUserId: string; coverUserId: string; startsAt: string; endsAt: string };
 type RowError = { row: number; field: string; message: string };
@@ -33,7 +34,7 @@ const field = "rounded-md border border-[var(--line)] bg-white px-2 py-1 text-sm
 const label = (role: string) => ROLES.find(([r]) => r === role)?.[1] ?? role.replace(/_/g, " ").toLowerCase();
 const day = (d: string) => new Date(d).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 
-export function StaffAdmin({ canInviteSenior, selfId }: { canInviteSenior: boolean; selfId: string }) {
+export function StaffAdmin({ canInviteSenior, selfId, canNameDsl = false }: { canInviteSenior: boolean; selfId: string; canNameDsl?: boolean }) {
   const [people, setPeople] = useState<Person[]>([]);
   const [covers, setCovers] = useState<Cover[]>([]);
   const [links, setLinks] = useState<{ name: string; url: string }[]>([]);
@@ -106,7 +107,7 @@ export function StaffAdmin({ canInviteSenior, selfId }: { canInviteSenior: boole
         <ul className="space-y-2">
           {people.map((p) => (
             <li key={p.id}>
-              <PersonRow p={p} self={p.id === selfId} colleagues={active.filter((x) => x.id !== p.id)} call={call} canSetSections={canInviteSenior} />
+              <PersonRow p={p} self={p.id === selfId} colleagues={active.filter((x) => x.id !== p.id)} call={call} canSetSections={canInviteSenior} canNameDsl={canNameDsl} />
             </li>
           ))}
         </ul>
@@ -121,12 +122,14 @@ function PersonRow({
   colleagues,
   call,
   canSetSections,
+  canNameDsl,
 }: {
   p: Person;
   self: boolean;
   colleagues: Person[];
   call: (url: string, body: unknown, ok: string) => Promise<{ url?: string } | null>;
   canSetSections: boolean;
+  canNameDsl: boolean;
 }) {
   const [sections, setSections] = useState<string[] | null>(p.restrictedSections);
   const [showSections, setShowSections] = useState(false);
@@ -146,6 +149,7 @@ function PersonRow({
           {p.accessRevokedAt && <Badge tone="danger">access ended</Badge>}
           {!p.accessRevokedAt && p.passwordSetRequired && <Badge tone="warn">invited, not signed up</Badge>}
           {!p.accessRevokedAt && !p.passwordSetRequired && p.mfaSetupPending && <Badge tone="warn">two-step set-up pending</Badge>}
+          {p.designatedSafeguardingLead && <Badge tone="info">safeguarding lead</Badge>}
           {!p.accessRevokedAt && p.accessExpiresAt && <Badge tone={expired ? "danger" : "info"}>{expired ? "expired" : "ends"} {day(p.accessExpiresAt)}</Badge>}
         </span>
       </div>
@@ -162,6 +166,17 @@ function PersonRow({
           {canSetSections && (
             <button className="underline" onClick={() => setShowSections(!showSections)}>
               Hidden plan sections{sections?.length ? ` (${sections.join(", ")})` : ""}
+            </button>
+          )}
+          {canNameDsl && ["SENCO", "HEADTEACHER", "TEACHER", "TA", "SCHOOL_ADMIN", "DPO"].includes(p.role) && (
+            <button
+              className="underline"
+              onClick={async () => {
+                const res = await fetch(`/api/staff/${p.id}/dsl`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ dsl: !p.designatedSafeguardingLead }) });
+                if (res.ok) location.reload();
+              }}
+            >
+              {p.designatedSafeguardingLead ? "Remove as safeguarding lead" : "Name as safeguarding lead"}
             </button>
           )}
           <button className="underline text-red-700" onClick={() => void call("/api/access/revoke", { userId: p.id }, `${p.name}'s access has ended.`)}>

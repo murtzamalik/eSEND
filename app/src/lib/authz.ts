@@ -295,6 +295,13 @@ export async function requireFamilyWrite(user: SessionUser, pupilId: string) {
 }
 
 /** J6: an LA user may amend plans only while their LA admin has not withdrawn the permission. */
+/** V11 (part): LA users with the Decide permission record statutory decisions. */
+export async function mayDecide(user: SessionUser) {
+  if (!canAmendPlan(user.role)) return false;
+  const row = await prisma.user.findUnique({ where: { id: user.id }, select: { planDecideAllowed: true } });
+  return row?.planDecideAllowed !== false;
+}
+
 export async function mayAmendPlans(user: SessionUser) {
   if (!canAmendPlan(user.role)) return false;
   const row = await prisma.user.findUnique({ where: { id: user.id }, select: { planAmendAllowed: true } });

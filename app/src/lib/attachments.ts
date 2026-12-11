@@ -1,4 +1,5 @@
 import { prisma } from "./db";
+import { REQUEST_CONSENT_PURPOSES } from "./request-rules";
 import { scanUpload, sniffType, storeUpload } from "./storage";
 
 export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -7,6 +8,10 @@ export const MEDIA_CONSENT = "MEDIA_RECORD";
 export const CONSENT_PURPOSES: Record<string, string> = {
   [MEDIA_CONSENT]: "Photos and samples of work may be kept on my child's eSEND record and seen by the staff who support them",
   MEDIA_SHARE_LA: "Those photos and samples may be included in review packs sent to the local authority",
+  // Q2: without this, the school sees only a summary of mental health notes from health services.
+  MENTAL_HEALTH_DETAIL_TO_SCHOOL: "The school's SENCo and headteacher may read mental health and therapy notes in full, not only a summary",
+  // T6: the request for assessment, per purpose and per named service (APP-04).
+  ...REQUEST_CONSENT_PURPOSES,
 };
 const ALLOWED: Record<string, string[]> = { REVIEW_CONTRIBUTION: ["pdf", "docx", "png", "jpeg"], MEDIA: ["png", "jpeg"] };
 
@@ -33,6 +38,7 @@ export async function saveAttachment(params: {
   uploadedById: string;
   caption?: string | null;
   consentId?: string | null;
+  sensitivity?: string;
 }) {
   if (!params.bytes.length) throw new UploadError("EMPTY_FILE");
   if (params.bytes.length > MAX_UPLOAD_BYTES) throw new UploadError("FILE_TOO_LARGE", 413);
@@ -56,6 +62,7 @@ export async function saveAttachment(params: {
       uploadedById: params.uploadedById,
       caption: params.caption ?? null,
       consentId: params.consentId ?? null,
+      sensitivity: params.sensitivity ?? "S1",
       hiddenAt: null,
     },
   });

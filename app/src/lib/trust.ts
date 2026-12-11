@@ -27,6 +27,7 @@ export async function raiseConcern(params: {
       ackDueAt: addDays(new Date(), settings.concernAckDays),
       respondDueAt: addDays(new Date(), settings.concernRespondDays),
       status: "RAISED",
+      sensitivity: params.type === "SAFEGUARDING_ROUTE" ? "S4" : "S1",
     },
   });
   await writeAudit({
@@ -88,6 +89,8 @@ export async function recordConsent(params: {
   purpose: string;
   granted: boolean;
   recordedById: string;
+  method?: string | null;
+  evidenceNote?: string | null;
 }) {
   return prisma.consentRecord.create({
     data: {
